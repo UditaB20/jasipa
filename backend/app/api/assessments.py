@@ -1,3 +1,4 @@
+import logging
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,6 +14,7 @@ from app.services.audit_service import log_event
 from app.services.rubric_service import get_or_create_rubric
 
 router = APIRouter(prefix="/assessments", tags=["Assessments"])
+logger = logging.getLogger(__name__)
 
 
 def _question_set_payload(question_set, rubric) -> dict:
@@ -51,6 +53,7 @@ def regenerate_question_set(jd_id: str, current_user: dict = Depends(require_hr)
     except QuestionRegenerationError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except Exception as exc:  # LLM/network/validation failures must surface instead of looking like success
+        logger.exception("Assessment regeneration failed for job %s", jd.jd_id)
         raise HTTPException(status_code=502, detail=f"Assessment generation failed: {type(exc).__name__}. The current assessment was kept.")
     old_prompts = {q.get("prompt") for q in (previous.technical_questions or []) + (previous.behavioral_questions or [])}
     new_questions = (question_set.technical_questions or []) + (question_set.behavioral_questions or [])

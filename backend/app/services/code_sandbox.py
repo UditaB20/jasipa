@@ -10,6 +10,9 @@ Candidate code never runs inside the API process. Each run starts a fresh Python
 * a restricted ``__import__`` that refuses modules such as os, socket, subprocess and signal,
 * a per-test timer plus a wall-clock kill from the parent process.
 
+On Windows (local development) resource limits and the per-test timer are unavailable, so only the
+audit hook, restricted imports and the parent's wall-clock kill apply; use the docker backend for real use.
+
 ``SANDBOX_BACKEND=docker`` additionally runs the interpreter in a throwaway container with no
 network, a read-only root filesystem, a pids limit and a memory cap. The subprocess backend is
 defense in depth for local and demo use; production deployments should prefer the docker backend.
@@ -29,12 +32,16 @@ from app.config import settings
 RESULT_MARKER = "__JASIPA_SANDBOX_RESULT__"
 
 HARNESS = r'''
-import builtins, io, json, signal, sys, time
+import builtins, io, json, os, signal, sys, sysconfig, time
 
 RESULT_MARKER = "__JASIPA_SANDBOX_RESULT__"
 payload = json.loads(sys.stdin.read())
 real_stdout = sys.stdout
-STDLIB_DIRS = tuple(p for p in sys.path if p and ("python3" in p or "lib-dynload" in p or p.endswith(".zip")))
+# Windows paths are case-insensitive and its stdlib lives in Lib and DLLs, so compare normalised paths.
+_norm = lambda p: os.path.normcase(os.path.abspath(p))
+STDLIB_DIRS = tuple(_norm(p) for p in sys.path if p and ("python3" in p or "lib-dynload" in p or p.endswith(".zip"))) + tuple(
+    _norm(p) for p in {sysconfig.get_paths().get("stdlib"), sysconfig.get_paths().get("platstdlib"),
+                       os.path.join(sys.base_prefix, "DLLs")} if p)
 BLOCKED_EVENT_PREFIXES = (
     "socket.", "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
     "os.kill", "os.killpg", "os.remove", "os.unlink", "os.rename", "os.rmdir", "os.mkdir", "os.chmod",
@@ -51,7 +58,7 @@ def audit(event, args):
     if event == "open":
         path, mode = args[0], (args[1] if len(args) > 1 else "r")
         writing = any(flag in mode for flag in "wax+") if isinstance(mode, str) else bool(isinstance(mode, int) and mode & 0o3)
-        if writing or not isinstance(path, str) or not path.startswith(STDLIB_DIRS):
+        if writing or not isinstance(path, str) or not _norm(path).startswith(STDLIB_DIRS):
             raise PermissionError("File access is not permitted in sandbox")
 
 DENIED_MODULES = frozenset({
@@ -84,7 +91,14 @@ class TestTimeout(Exception):
 def on_alarm(signum, frame):
     raise TestTimeout()
 
-signal.signal(signal.SIGALRM, on_alarm)
+# SIGALRM/setitimer do not exist on Windows; there the parent's wall-clock timeout is the only time limit.
+HAS_TIMER = hasattr(signal, "setitimer") and hasattr(signal, "SIGALRM")
+def set_timer(seconds):
+    if HAS_TIMER:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+
+if HAS_TIMER:
+    signal.signal(signal.SIGALRM, on_alarm)
 per_test = float(payload.get("per_test_seconds", 1.0))
 sys.addaudithook(audit)  # From here on every blocked operation raises, and the hook cannot be removed.
 
@@ -102,14 +116,14 @@ namespace = {"__builtins__": safe_builtins, "__name__": "candidate_solution"}
 captured = io.StringIO()
 sys.stdout = captured
 try:
-    signal.setitimer(signal.ITIMER_REAL, max(per_test, 1.0))
+    set_timer(max(per_test, 1.0))
     exec(compiled, namespace)
-    signal.setitimer(signal.ITIMER_REAL, 0)
+    set_timer(0)
 except TestTimeout:
     emit({"status": "TIMEOUT", "error": "Module-level code exceeded the time limit.", "results": []})
     raise SystemExit(0)
 except BaseException as exc:
-    signal.setitimer(signal.ITIMER_REAL, 0)
+    set_timer(0)
     emit({"status": "RUNTIME_ERROR", "error": f"{type(exc).__name__}: {str(exc)[:300]}", "results": []})
     raise SystemExit(0)
 
@@ -123,20 +137,20 @@ for index, args in enumerate(payload["inputs"]):
     entry = {"index": index}
     started = time.perf_counter()
     try:
-        signal.setitimer(signal.ITIMER_REAL, per_test)
+        set_timer(per_test)
         actual = func(*args)
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        set_timer(0)
         entry["actual"] = normalise(actual)
     except TestTimeout:
         entry["error"] = "Time limit exceeded"
     except RecursionError:
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        set_timer(0)
         entry["error"] = "RecursionError: maximum recursion depth exceeded"
     except MemoryError:
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        set_timer(0)
         entry["error"] = "Memory limit exceeded"
     except BaseException as exc:
-        signal.setitimer(signal.ITIMER_REAL, 0)
+        set_timer(0)
         entry["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
     entry["runtime_ms"] = round((time.perf_counter() - started) * 1000, 2)
     results.append(entry)
@@ -177,6 +191,22 @@ def _command() -> List[str]:
     return [sys.executable, "-I", "-S", "-c", HARNESS]
 
 
+# POSIX-only: resource limits are applied in the child via preexec_fn. On Windows, subprocess raises
+# ValueError("preexec_fn is not supported on Windows platforms"), so the limits are skipped there.
+IS_POSIX = os.name == "posix"
+
+
+def _child_env() -> Dict[str, str]:
+    env = {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"}
+    if IS_POSIX:
+        env["PATH"] = "/usr/bin:/bin"
+    else:
+        # Python on Windows cannot initialise (random seeding, encodings) without SYSTEMROOT.
+        env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")
+        env["PATH"] = os.path.join(env["SYSTEMROOT"], "System32")
+    return env
+
+
 def run_python_tests(code: str, function_name: str, tests: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Runs ``code`` against ``tests`` ([{args, expected, hidden?, unordered?}]) and reports per-test results."""
     started = time.perf_counter()
@@ -200,14 +230,14 @@ def run_python_tests(code: str, function_name: str, tests: List[Dict[str, Any]])
         proc = subprocess.run(
             _command(), input=payload, capture_output=True, text=True, cwd=workdir,
             timeout=settings.SANDBOX_TIMEOUT_SECONDS + (8 if use_docker else 2),
-            env={"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0", "LANG": "C.UTF-8"},
-            preexec_fn=None if use_docker else _limit_resources,
+            env=_child_env(),
+            preexec_fn=_limit_resources if IS_POSIX and not use_docker else None,
         )
     except subprocess.TimeoutExpired:
         return {**base, "status": "TIMEOUT", "error": "Execution exceeded the time limit.", "tests": [],
                 "duration_ms": _ms(started)}
-    except OSError as exc:
-        return {**base, "status": "SANDBOX_ERROR", "error": f"Sandbox could not start: {type(exc).__name__}",
+    except (OSError, ValueError) as exc:
+        return {**base, "status": "SANDBOX_ERROR", "error": f"Sandbox could not start: {type(exc).__name__}: {str(exc)[:200]}",
                 "tests": [], "duration_ms": _ms(started)}
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
