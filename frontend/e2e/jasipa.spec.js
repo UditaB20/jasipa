@@ -56,7 +56,7 @@ test.describe.serial("JASIPA end to end", () => {
 
   test(t("Job creation form", "HR creates a Python/SQL/Algorithms job through the New job drawer", "job listed with rubric v1.0 and an assessment containing a coding challenge"), async ({ page, request }) => {
     await signIn(page, "hr@jasipa.ai", "admin123");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Jobs" }).click();
     await page.getByRole("button", { name: "New job" }).click();
     await page.getByRole("button", { name: "Create job" }).click();
     await expect(page.getByText("Enter a job title.")).toBeVisible();
@@ -78,7 +78,7 @@ test.describe.serial("JASIPA end to end", () => {
   test(t("Assessment regeneration", "click Regenerate on the new job's Assessment tab", "toast reports changed questions and the visible question set id changes"), async ({ page }) => {
     page.on("dialog", (d) => d.accept());
     await signIn(page, "hr@jasipa.ai", "admin123");
-    await page.getByRole("link", { name: "Jobs" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Jobs" }).click();
     await page.getByRole("button", { name: JOB_TITLE }).click();
     await page.getByRole("tab", { name: "Assessment" }).click();
     const before = await page.getByText(/^Set [0-9a-f]{8}/).textContent();
@@ -95,7 +95,7 @@ test.describe.serial("JASIPA end to end", () => {
     await page.getByLabel(/^Password/).fill("s3cure-pass!");
     await page.getByRole("button", { name: /Create account/ }).click();
     await expect(page.getByRole("heading", { name: /Hello, Jordan/ })).toBeVisible();
-    await page.getByRole("link", { name: "Profile & resume" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Profile & resume" }).click();
     await page.locator('input[type="file"]').setInputFiles(RESUME);
     await page.getByRole("button", { name: /Upload resume/ }).click();
     await expect(page.getByText("Resume uploaded and read.")).toBeVisible();
@@ -104,7 +104,7 @@ test.describe.serial("JASIPA end to end", () => {
     await page.getByRole("button", { name: /Download original/ }).click();
     expect((await download).suggestedFilename()).toBe("jordan_rivera_resume.pdf");
     await shot(page, "04-candidate-resume");
-    await page.getByRole("link", { name: "Opportunities" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Opportunities" }).click();
     await page.getByRole("tab", { name: "All jobs" }).click();
     await page.locator(".card", { hasText: JOB_TITLE }).getByRole("button", { name: "Apply" }).click();
     await expect(page.getByRole("heading", { name: "Assessments" })).toBeVisible();
@@ -115,7 +115,7 @@ test.describe.serial("JASIPA end to end", () => {
     const set = await (await request.get(`${API}/assessments/questions/${jobId}`, { headers: { Authorization: `Bearer ${token}` } })).json();
     const keyByPrompt = Object.fromEntries([...set.technical_questions, ...set.behavioral_questions].map((q) => [q.prompt.trim(), q]));
     await signIn(page, CANDIDATE_EMAIL, "s3cure-pass!");
-    await page.getByRole("link", { name: "Assessments", exact: true }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Assessments", exact: true }).click();
     const cards = page.locator(".inset");
     await expect(cards.first()).toBeVisible();
     for (let i = 0; i < await cards.count(); i++) {
@@ -164,7 +164,7 @@ test.describe.serial("JASIPA end to end", () => {
     await expect(page.getByText(twoReviewers ? /Sign-off recorded/ : "Decision recorded.")).toBeVisible();
     await shot(page, "07-decision");
     if (!twoReviewers) await expect(page.locator(".badge", { hasText: "Decided" })).toBeVisible();
-    await page.getByRole("link", { name: "Audit log" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Audit log" }).click();
     await page.getByRole("button", { name: "Verify integrity" }).click();
     await expect(page.getByText("Ledger verified")).toBeVisible();
     await shot(page, "08-audit");
@@ -182,21 +182,21 @@ test.describe.serial("JASIPA end to end", () => {
 
     await page.evaluate(() => localStorage.clear());
     await signIn(page, CANDIDATE_EMAIL, "s3cure-pass!");
-    await expect(page.getByRole("link", { name: /Messages/ }).locator(".count")).toBeVisible();
-    await page.getByRole("link", { name: /Messages/ }).click();
+    await expect(page.getByRole("navigation").getByRole("link", { name: /Messages/ }).locator(".count")).toBeVisible();
+    await page.getByRole("navigation").getByRole("link", { name: /Messages/ }).click();
     await page.getByRole("button", { name: "Accept this time" }).first().click();
     await expect(page.getByText(/Interview confirmed/)).toBeVisible();
     await shot(page, "12-candidate-inbox");
 
     await page.evaluate(() => localStorage.clear());
     await signIn(page, "hr@jasipa.ai", "admin123");
-    await page.getByRole("link", { name: /Inbox/ }).click();
+    await page.getByRole("navigation").getByRole("link", { name: /Inbox/ }).click();
     await expect(page.locator(".bubble", { hasText: "Accepted the interview" })).toBeVisible();
   });
 
   test(t("Dataset record display and bias monitor", "open a Kaggle-imported candidate's Resume tab; open Bias monitor", "sectioned dataset resume without a download button; bias monitor shows status, cohort definition and missing-cohort count"), async ({ page }) => {
     await signIn(page, "hr@jasipa.ai", "admin123");
-    await page.getByRole("link", { name: /Candidates/ }).click();
+    await page.getByRole("navigation").getByRole("link", { name: /Candidates/ }).click();
     await page.getByLabel("Filter by source").selectOption("dataset_import");
     await page.locator("tbody tr").first().click();
     await page.getByRole("tab", { name: "Resume" }).click();
@@ -204,7 +204,7 @@ test.describe.serial("JASIPA end to end", () => {
     await expect(page.locator(".resume-section h3").first()).toBeVisible();
     await expect(page.getByRole("button", { name: /Download original/ })).toHaveCount(0);
     await shot(page, "09-dataset-resume");
-    await page.getByRole("link", { name: "Bias monitor" }).click();
+    await page.getByRole("navigation").getByRole("link", { name: "Bias monitor" }).click();
     await expect(page.getByText("How cohorts are defined")).toBeVisible();
     await expect(page.getByText(/never inferred from resume content/)).toBeVisible();
     await shot(page, "10-bias-monitor");
@@ -217,6 +217,7 @@ test.describe.serial("JASIPA end to end", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
     await page.getByRole("button", { name: "Open menu" }).click();
     await expect(page.locator(".sidebar.open")).toBeVisible();
+    await expect(page.locator(".sidebar.open")).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
     await shot(page, "11-mobile");
   });
 });

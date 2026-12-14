@@ -66,6 +66,19 @@ export const BiasBadge = ({ value, checkType, showQualifier = false }) => {
   );
 };
 
+/* ---------- Brand ---------- */
+
+export function BrandMark({ small = false }) {
+  return (
+    <div className={`brand-mark ${small ? "sm" : ""}`} aria-hidden="true">
+      <svg width={small ? 15 : 18} height={small ? 15 : 18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 4.5v9.5a4.5 4.5 0 0 1-8.7 1.6" />
+        <circle cx="19" cy="5" r="1.9" fill="currentColor" stroke="none" />
+      </svg>
+    </div>
+  );
+}
+
 /* ---------- Layout ---------- */
 
 export function PageHeader({ title, subtitle, actions, back }) {
@@ -116,7 +129,7 @@ export function Alert({ tone = "info", title, children, action }) {
 export function EmptyState({ icon: Icon = Inbox, title, children, action }) {
   return (
     <div className="empty">
-      <Icon size={28} />
+      <div className="empty-icon"><Icon size={22} /></div>
       <div className="empty-title">{title}</div>
       {children && <p className="empty-text">{children}</p>}
       {action && <div className="mt-16">{action}</div>}

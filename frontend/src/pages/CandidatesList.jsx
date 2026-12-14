@@ -41,8 +41,8 @@ export default function CandidatesList({ initialFilter = "" }) {
       <PageHeader title="Candidates" subtitle="Kaggle dataset records, applicants from the candidate portal, and resumes uploaded by your team."
         actions={<button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={15} />Add candidate</button>} />
 
-      <div className="row wrap mb-16">
-        <div className="input-icon" style={{ flex: "1 1 260px" }}>
+      <div className="filters">
+        <div className="input-icon">
           <Search size={15} />
           <input className="input" placeholder="Search name, email or skill" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search candidates" />
         </div>

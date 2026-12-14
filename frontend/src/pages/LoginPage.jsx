@@ -1,7 +1,15 @@
 import { useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Building2, MessagesSquare, ShieldCheck, Sparkles } from "lucide-react";
 import { login, register, registerCompany } from "../services/api";
-import { Alert, Field, Spinner } from "../components/ui";
+import { Alert, BrandMark, Field, Spinner } from "../components/ui";
+
+const POINTS = [
+  { icon: Building2, title: "Private company workspaces", text: "Each application goes only to the company that posted the job." },
+  { icon: Sparkles, title: "Matches you can read", text: "Candidates see why a role fits: strengths and gaps, never a black box." },
+  { icon: ShieldCheck, title: "People decide, the audit log remembers", text: "AI evidence supports the reviewer. Every step is tamper-evident." },
+  { icon: MessagesSquare, title: "One conversation per application", text: "Interview invites, updates and replies in a single thread." },
+];
+const TITLES = { signin: ["Welcome back", "Sign in to your workspace or candidate portal."], register: ["Find your next role", "Create a candidate account to apply and track every application."], company: ["Start hiring on JASIPA", "Create a private workspace for your company and invite your team."] };
 
 const DEMO_ACCOUNTS = [
   { label: "HR lead · JASIPA Labs", email: "hr@jasipa.ai", password: "admin123" },
@@ -41,13 +49,31 @@ export default function LoginPage({ onLogin, sessionExpired }) {
 
   return (
     <div className="auth">
+      <aside className="auth-panel" aria-hidden="true">
+        <div className="brand"><BrandMark /><div><div className="brand-name">JASIPA</div><div className="brand-sub">Evidence-led hiring</div></div></div>
+        <div>
+          <h2 className="auth-headline">Hiring decisions, <em>backed by evidence.</em></h2>
+          <p className="auth-lead">Screen, assess and talk to candidates in one place. AI does the groundwork; your team makes the call.</p>
+          <ul className="auth-points">
+            {POINTS.map(({ icon: Icon, title, text }) => (
+              <li key={title}><span className="pt-icon"><Icon size={16} /></span><span><strong>{title}</strong>{text}</span></li>
+            ))}
+          </ul>
+        </div>
+        <div className="auth-foot">Bias-checked evaluations · Human decisions · Hash-chained audit trail</div>
+      </aside>
+      <main className="auth-main">
       <div className="auth-inner">
-        <div className="row" style={{ justifyContent: "center", marginBottom: 20 }}>
-          <div className="brand-mark">J</div>
+        <div className="auth-mobile-brand row" style={{ gap: 10 }}>
+          <BrandMark />
           <div>
             <div className="brand-name">JASIPA</div>
-            <div className="brand-sub">Candidate screening and interview panel</div>
+            <div className="brand-sub">Evidence-led hiring</div>
           </div>
+        </div>
+        <div className="mb-24">
+          <h1 className="auth-title">{TITLES[mode][0]}</h1>
+          <p className="muted mt-4">{TITLES[mode][1]}</p>
         </div>
         <div className="card auth-card">
           <div className="segmented" role="tablist" aria-label="Account">
@@ -76,7 +102,7 @@ export default function LoginPage({ onLogin, sessionExpired }) {
               <input className="input" type="password" value={form.password} onChange={set("password")} required
                 autoComplete={mode === "signin" ? "current-password" : "new-password"} />
             </Field>
-            <button className="btn btn-primary btn-block" type="submit" disabled={busy} style={{ height: 38 }}>
+            <button className="btn btn-primary btn-block" type="submit" disabled={busy} style={{ height: 40 }}>
               {busy ? <Spinner /> : null}
               {mode === "signin" ? "Sign in" : mode === "company" ? "Create company workspace" : "Create account"}
               {!busy && <ArrowRight size={15} />}
@@ -100,6 +126,7 @@ export default function LoginPage({ onLogin, sessionExpired }) {
           </div>
         )}
       </div>
+      </main>
     </div>
   );
 }

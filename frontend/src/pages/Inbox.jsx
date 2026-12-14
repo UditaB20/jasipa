@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { CalendarClock, Inbox as InboxIcon, Mail, Send, Sparkles } from "lucide-react";
+import { ArrowLeft, CalendarClock, Inbox as InboxIcon, Mail, Send, Sparkles } from "lucide-react";
 import {
   draftMessage, getConversation, getInbox, getMyConversation, getMyInbox, replyAsCandidate, respondToInterview, sendFirstMessage, sendMessage,
 } from "../services/api";
-import { Alert, Badge, Card, EmptyState, ErrorState, Field, LoadingBlock, PageHeader, PageLoading, Spinner, fmtDateTime, useAsync, useToast } from "../components/ui";
+import { Alert, Badge, Card, EmptyState, ErrorState, Field, LoadingBlock, PageHeader, PageLoading, Spinner, fmtDateTime, initials, useAsync, useToast } from "../components/ui";
 
 const POLL_MS = 20000;
 const KIND_LABEL = { INTERVIEW_INVITE: "Interview invite", INTERVIEW_RESPONSE: "Interview response", STATUS_UPDATE: "Status update" };
@@ -23,8 +23,9 @@ function ConversationList({ items, selectedId, hrefFor, emptyText, forCandidate 
   return (
     <Card pad={false}>
       {items.map((c) => (
-        <a key={c.conversation_id} href={hrefFor(c)} className={`list-item clickable ${c.conversation_id === selectedId ? "selected" : ""}`}>
-          <div style={{ minWidth: 0 }}>
+        <a key={c.conversation_id} href={hrefFor(c)} className={`list-item clickable ${c.conversation_id === selectedId ? "selected" : ""}`} style={{ justifyContent: "flex-start" }}>
+          <div className="avatar" aria-hidden="true">{initials(forCandidate ? c.company_name : c.candidate_name)}</div>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div className="cell-title">{forCandidate ? c.company_name : c.candidate_name}</div>
             <div className="cell-sub">{c.job_title}</div>
             {c.last_message && <div className="xs dim" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.last_message.preview}</div>}
@@ -42,7 +43,7 @@ function MessageBubble({ m, mine, onRespond }) {
   const iv = m.interview;
   return (
     <div className={`bubble ${mine ? "mine" : ""} ${m.sender_type === "SYSTEM" ? "system" : ""}`}>
-      <div className="row-between xs dim" style={{ gap: 8 }}>
+      <div className="bubble-meta xs dim">
         <span>{m.sender_name || (m.sender_type === "CANDIDATE" ? "Candidate" : "Hiring team")}{KIND_LABEL[m.kind] ? ` · ${KIND_LABEL[m.kind]}` : ""}</span>
         <span>{fmtDateTime(m.created_at)}{m.emailed ? " · emailed" : ""}{m.ai_assisted ? " · AI-assisted draft" : ""}</span>
       </div>
@@ -173,6 +174,8 @@ function Composer({ candidateId, conversationId, onSent }) {
   );
 }
 
+const BackLink = ({ href }) => <a className="breadcrumb back-link" href={href}><ArrowLeft size={14} />All conversations</a>;
+
 export function HRInbox({ query = "" }) {
   const params = new URLSearchParams(query);
   const conversationId = params.get("c");
@@ -188,9 +191,9 @@ export function HRInbox({ query = "" }) {
   return (
     <div className="page">
       <PageHeader title="Inbox" subtitle="Conversations with candidates about their applications. Only the job's hiring team and company admins see them." />
-      <div className="master-detail">
+      <div className={`master-detail inbox-layout ${conversationId || candidateId ? "has-selection" : "no-selection"}`}>
         <ConversationList items={items} selectedId={selectedId} hrefFor={hrHref} emptyText="Open a candidate and choose Message to start one." />
-        {selectedId ? <HRThread key={selectedId} id={selectedId} onChange={list.reload} />
+        {selectedId ? <div className="stack-sm"><BackLink href="#/inbox" /><HRThread key={selectedId} id={selectedId} onChange={list.reload} /></div>
           : candidateId ? <Card title="New conversation"><Composer candidateId={candidateId} onSent={async (id) => { await list.reload(); window.location.hash = `/inbox?c=${id}`; }} /></Card>
           : null}
       </div>
@@ -223,9 +226,9 @@ export function CandidateInbox({ query = "", onRead }) {
   return (
     <div className="page">
       <PageHeader title="Messages" subtitle="Messages from hiring teams about your applications, including interview invites and status updates." />
-      <div className="master-detail">
+      <div className={`master-detail inbox-layout ${conversationId ? "has-selection" : "no-selection"}`}>
         <ConversationList forCandidate items={items} selectedId={selectedId} hrefFor={candidateHref} emptyText="When a hiring team writes to you, it shows up here." />
-        {selectedId && <CandidateThread key={selectedId} id={selectedId} onChange={async () => { await list.reload(); onRead?.(); }} />}
+        {selectedId && <div className="stack-sm"><BackLink href="#/messages" /><CandidateThread key={selectedId} id={selectedId} onChange={async () => { await list.reload(); onRead?.(); }} /></div>}
       </div>
     </div>
   );

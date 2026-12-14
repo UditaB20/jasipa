@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Bookmark, BookmarkCheck, Briefcase, MapPin, Search, Sparkles } from "lucide-react";
+import { Bookmark, BookmarkCheck, Briefcase, ChevronDown, Search, Sparkles } from "lucide-react";
 import { applyCandidateJob, getOpportunities, getRecommendations, saveJob, unsaveJob } from "../services/api";
 import { formatSalary } from "../lib/format";
-import { Alert, Badge, Card, EmptyState, ErrorState, Field, PageHeader, PageLoading, Spinner, Tabs, useAsync, useToast } from "../components/ui";
+import { Alert, Badge, Card, EmptyState, ErrorState, Field, PageHeader, PageLoading, Spinner, Tabs, initials, useAsync, useToast } from "../components/ui";
 
 const BAND_TONE = { STRONG: "success", GOOD: "accent", PARTIAL: "warning", STRETCH: "" };
 const MODES = { ONSITE: "On-site", HYBRID: "Hybrid", REMOTE: "Remote" };
@@ -29,8 +29,8 @@ function Recommended({ onChange }) {
   if (!data.results.length) return <Card><EmptyState icon={Sparkles} title="No new recommendations">You have applied to every role that matches your resume. Check All jobs for more.</EmptyState></Card>;
   return (
     <div className="stack">
-      <p className="xs dim">{data.notice}</p>
-      {data.results.map((job) => <JobCard key={job.jd_id} job={job} expanded onChanged={async () => { await reload(); await onChange(); }} />)}
+      <Alert tone="info">{data.notice}</Alert>
+      {data.results.map((job, i) => <JobCard key={job.jd_id} job={job} expanded={i === 0} onChanged={async () => { await reload(); await onChange(); }} />)}
     </div>
   );
 }
@@ -54,8 +54,8 @@ function SearchJobs({ savedOnly, onChange }) {
       <Card>
         <form className="stack" onSubmit={submit} role="search">
           <div className="row" style={{ gap: 8 }}>
-            <input className="input" placeholder="Search title, skill, company or keyword" value={filters.q} onChange={set("q")} aria-label="Search jobs" />
-            <button className="btn btn-primary" type="submit"><Search size={14} />Search</button>
+            <div className="input-icon" style={{ flex: 1 }}><Search size={15} /><input className="input" placeholder="Search title, skill, company or keyword" value={filters.q} onChange={set("q")} aria-label="Search jobs" /></div>
+            <button className="btn btn-primary" type="submit">Search</button>
           </div>
           {facets && (
             <div className="grid grid-4">
@@ -113,38 +113,59 @@ export function JobCard({ job, expanded = false, onChanged }) {
   };
 
   return (
-    <Card title={job.title} subtitle={meta}
-      actions={<div className="row">
-        <button className="btn btn-ghost btn-sm" onClick={() => act("save")} disabled={!!busy} aria-label={job.saved ? `Unsave ${job.title}` : `Save ${job.title}`} title={job.saved ? "Saved" : "Save"}>
-          {job.saved ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
-        </button>
-        {job.applied ? <a href={`#/overview?app=${job.application_id}`}><Badge tone="success">Applied</Badge></a> : (
-          <button className="btn btn-primary btn-sm" disabled={!!busy || (fit && !fit.available)} onClick={() => act("apply")}>{busy === "apply" && <Spinner />}Apply</button>)}
-      </div>}>
-      <div className="row wrap" style={{ gap: 8 }}>
-        {fit?.available && <Badge tone={BAND_TONE[fit.band]}><Sparkles size={12} />{fit.band_label} · {fit.score}%</Badge>}
-        {salary && <span className="chip">{salary}</span>}
-        {job.location && <span className="chip"><MapPin size={11} />{job.location}</span>}
-      </div>
-      {fit?.available && (
-        <div className="mt-12">
-          <button className="link-btn small" onClick={() => setShowWhy(!showWhy)} aria-expanded={showWhy}>{showWhy ? "Hide why" : "Why this matches"}</button>
-          {showWhy && (
-            <div className="inset mt-8">
-              <p className="small" style={{ fontWeight: 600 }}>{fit.summary}</p>
-              {fit.strengths.length > 0 && <><div className="xs dim mt-8">Strengths</div><ul className="small" style={{ margin: "4px 0 0", paddingLeft: 18 }}>{fit.strengths.map((s) => <li key={s}>{s}</li>)}</ul></>}
-              {fit.gaps.length > 0 && <><div className="xs dim mt-8">Skill gaps</div><ul className="small" style={{ margin: "4px 0 0", paddingLeft: 18 }}>{fit.gaps.map((s) => <li key={s}>{s}</li>)}</ul></>}
-              <div className="chips mt-8">
-                {fit.matched_skills.map((s) => <span key={s} className="chip chip-success">{s}</span>)}
-                {fit.missing_skills.map((s) => <span key={s} className="chip chip-danger">{s}</span>)}
-              </div>
+    <article className="card job-card">
+      <div className="card-body">
+        <div className="row-between" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div className="row" style={{ alignItems: "flex-start", gap: 12, minWidth: 0, flex: "1 1 320px" }}>
+            <div className="avatar" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 11, fontSize: 13 }}>{initials(job.company_name)}</div>
+            <div style={{ minWidth: 0 }}>
+              <h2 className="card-title" style={{ fontSize: 15.5 }}>{job.title}</h2>
+              <p className="card-sub">{meta}</p>
             </div>
-          )}
+          </div>
+          <div className="row">
+            <button className="btn btn-secondary btn-sm btn-icon" onClick={() => act("save")} disabled={!!busy} aria-label={job.saved ? `Unsave ${job.title}` : `Save ${job.title}`} title={job.saved ? "Saved" : "Save"}
+              style={job.saved ? { color: "var(--accent)", borderColor: "var(--accent)" } : undefined}>
+              {job.saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
+            </button>
+            {job.applied ? <a href={`#/overview?app=${job.application_id}`}><Badge tone="success" dot>Applied</Badge></a> : (
+              <button className="btn btn-primary btn-sm" disabled={!!busy || (fit && !fit.available)} onClick={() => act("apply")}>{busy === "apply" && <Spinner />}Apply</button>)}
+          </div>
         </div>
-      )}
-      <p className="small muted mt-12" style={{ whiteSpace: "pre-wrap" }}>{showDesc ? job.description : job.description.split("\n")[0]}</p>
-      {!fit?.available && <div className="chips mt-8">{job.required_skills.map((s) => <span key={s} className="chip">{s}</span>)}</div>}
-      {job.description.includes("\n") && <button className="link-btn small mt-8" onClick={() => setShowDesc(!showDesc)}>{showDesc ? "Show less" : "Full description"}</button>}
-    </Card>
+
+        <div className="row wrap mt-16" style={{ gap: 8 }}>
+          {fit?.available && (
+            <span className="row" style={{ gap: 8 }}>
+              <span className={`match-meter ${BAND_TONE[fit.band] || ""}`} aria-hidden="true"><span className="track"><span className="fill" style={{ width: `${fit.score}%` }} /></span></span>
+              <Badge tone={BAND_TONE[fit.band]}><Sparkles size={12} />{fit.band_label} · {fit.score}%</Badge>
+            </span>
+          )}
+          {salary && <span className="chip">{salary}</span>}
+        </div>
+
+        <p className="small muted mt-12" style={{ whiteSpace: "pre-wrap" }}>{showDesc ? job.description : job.description.split("\n")[0]}</p>
+        {!fit?.available && <div className="chips mt-8">{job.required_skills.map((s) => <span key={s} className="chip">{s}</span>)}</div>}
+
+        {(fit?.available || job.description.includes("\n")) && (
+          <div className="row wrap mt-12" style={{ gap: 16 }}>
+            {fit?.available && <button className="link-btn small" onClick={() => setShowWhy(!showWhy)} aria-expanded={showWhy}>{showWhy ? "Hide why" : "Why this matches"}<ChevronDown size={14} style={{ transform: showWhy ? "rotate(180deg)" : "none", transition: "transform .15s" }} /></button>}
+            {job.description.includes("\n") && <button className="link-btn small" onClick={() => setShowDesc(!showDesc)}>{showDesc ? "Show less" : "Full description"}</button>}
+          </div>
+        )}
+        {fit?.available && showWhy && (
+          <div className="inset mt-12">
+            <p className="small" style={{ fontWeight: 600 }}>{fit.summary}</p>
+            <div className="grid grid-2 mt-12" style={{ gap: 12 }}>
+              {fit.strengths.length > 0 && <div><div className="section-title" style={{ color: "var(--success-text)" }}>Strengths</div><ul className="list">{fit.strengths.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+              {fit.gaps.length > 0 && <div><div className="section-title" style={{ color: "var(--warning-text)" }}>Skill gaps</div><ul className="list">{fit.gaps.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+            </div>
+            <div className="chips mt-12">
+              {fit.matched_skills.map((x) => <span key={x} className="chip chip-success">{x}</span>)}
+              {fit.missing_skills.map((x) => <span key={x} className="chip chip-danger">{x}</span>)}
+            </div>
+          </div>
+        )}
+      </div>
+    </article>
   );
 }

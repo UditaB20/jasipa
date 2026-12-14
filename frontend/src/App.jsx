@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Briefcase, Building2, History, Mail, LayoutDashboard, Menu, Scale, Settings, TrendingUp, Users, FileText, ClipboardList, UserRound } from "lucide-react";
 import Sidebar from "./components/Sidebar";
-import { ToastProvider, useHashRoute } from "./components/ui";
+import { BrandMark, ToastProvider, useHashRoute } from "./components/ui";
 import { getDashboard, getInboxUnread, getMyInbox } from "./services/api";
 import { CandidateInbox, HRInbox } from "./pages/Inbox";
 import LoginPage from "./pages/LoginPage";
@@ -101,16 +101,22 @@ function CandidateApp({ user, onLogout }) {
 }
 
 function Shell({ items, active, user, onLogout, menuOpen, setMenuOpen, subtitle, children }) {
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onKey = (e) => e.key === "Escape" && setMenuOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, setMenuOpen]);
   return (
     <div className="shell">
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
       <Sidebar items={items} active={active} user={user} onLogout={onLogout} open={menuOpen} onNavigate={() => setMenuOpen(false)} subtitle={subtitle} />
       <div className="main">
         <div className="topbar">
-          <div className="row"><div className="brand-mark" style={{ width: 26, height: 26, fontSize: 13 }}>J</div><strong>JASIPA</strong></div>
-          <button className="btn btn-ghost btn-sm" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open menu"><Menu size={18} /></button>
+          <a className="row" href={`#/${items.find((i) => i.id)?.id || ""}`} style={{ gap: 10, textDecoration: "none" }}><BrandMark small /><span className="brand-name">JASIPA</span></a>
+          <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open menu" aria-expanded={menuOpen}><Menu size={18} /></button>
         </div>
-        {menuOpen && <div style={{ position: "fixed", inset: 0, zIndex: 40 }} onClick={() => setMenuOpen(false)} />}
+        {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
         <main id="main" tabIndex={-1} style={{ outline: "none" }}>{children}</main>
       </div>
     </div>
