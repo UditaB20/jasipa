@@ -3,7 +3,9 @@ import threading
 from collections import defaultdict
 from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from typing import Literal
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -12,7 +14,8 @@ from app.auth.security import require_candidate
 from app.config import settings
 from sqlalchemy import or_
 
-from app.database.models import Assessment, Candidate, CandidateProfile, Company, JobDescription
+from app.database.models import Assessment, Candidate, CandidateProfile, Company, JobDescription, SavedJob
+from app.services.job_matching import job_fit
 from app.services.resume_parser import ordered_sections
 from app.services.tenancy import copy_resume
 from app.database.session import get_db
@@ -204,18 +207,142 @@ def get_my_applications(auth_user: dict = Depends(require_candidate), db: Sessio
     return [_application_dict(db, a) for a in _applications(db, _me(db, auth_user))]
 
 
+def _open_jobs(db: Session):
+    return (db.query(JobDescription).filter(JobDescription.company_id.isnot(None),
+                                            or_(JobDescription.status.is_(None), JobDescription.status == "OPEN"))
+            .order_by(JobDescription.created_at.desc()).all())
+
+
+def _job_card(job: JobDescription, companies: Dict[str, Company], applied: Dict[str, str], saved: set, fit: Optional[dict]) -> dict:
+    company = companies.get(job.company_id)
+    return {"jd_id": job.jd_id, "title": job.title, "department": job.department, "description": job.description,
+            "required_skills": job.required_skills or [], "preferred_skills": job.preferred_skills or [],
+            "min_experience": job.min_experience, "education_requirement": job.education_requirement,
+            "company_id": job.company_id, "company_name": company.name if company else None,
+            "company_industry": company.industry if company else None,
+            "location": job.location, "work_mode": job.work_mode, "employment_type": job.employment_type,
+            "salary_min": job.salary_min, "salary_max": job.salary_max, "salary_currency": job.salary_currency,
+            "posted_at": job.created_at.isoformat() if job.created_at else None,
+            "applied": job.jd_id in applied, "application_id": applied.get(job.jd_id), "saved": job.jd_id in saved,
+            "fit": fit}
+
+
+def _context(db: Session, profile: CandidateProfile):
+    applied = {a.target_jd_id: a.candidate_id for a in _applications(db, profile)}
+    saved = {row.jd_id for row in db.query(SavedJob).filter(SavedJob.profile_id == profile.profile_id).all()}
+    companies = {c.company_id: c for c in db.query(Company).all()}
+    return applied, saved, companies
+
+
+def _fit(profile: CandidateProfile, job: JobDescription) -> dict:
+    return job_fit(profile.resume_text, profile.resume_hash, profile.experience_years or 0.0, job)
+
+
 @router.get("/jobs")
 def get_open_jobs(auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    """Open roles from every company, with whether the candidate already applied."""
-    applied = {a.target_jd_id: a.candidate_id for a in _applications(db, _me(db, auth_user))}
-    companies = {c.company_id: c.name for c in db.query(Company).all()}
-    jobs = (db.query(JobDescription).filter(or_(JobDescription.status.is_(None), JobDescription.status == "OPEN"))
-            .order_by(JobDescription.created_at.desc()).all())
-    return [{"jd_id": j.jd_id, "title": j.title, "department": j.department, "description": j.description,
-             "required_skills": j.required_skills or [], "preferred_skills": j.preferred_skills or [],
-             "min_experience": j.min_experience, "education_requirement": j.education_requirement,
-             "company_id": j.company_id, "company_name": companies.get(j.company_id),
-             "applied": j.jd_id in applied, "application_id": applied.get(j.jd_id)} for j in jobs]
+    """Open roles from every company, with whether the candidate already applied or saved them."""
+    profile = _me(db, auth_user)
+    applied, saved, companies = _context(db, profile)
+    return [_job_card(j, companies, applied, saved, None) for j in _open_jobs(db)]
+
+
+def _matches_text(job: JobDescription, company: Optional[Company], q: str) -> bool:
+    haystack = " ".join([job.title or "", job.department or "", job.description or "", company.name if company else "",
+                         " ".join(job.required_skills or []), " ".join(job.preferred_skills or [])]).lower()
+    return all(term in haystack for term in q.lower().split())
+
+
+@router.get("/opportunities")
+def search_opportunities(q: Optional[str] = Query(None, max_length=200), location: Optional[str] = Query(None, max_length=120),
+                         work_mode: Optional[str] = None, employment_type: Optional[str] = None,
+                         company_id: Optional[str] = None, skill: Optional[List[str]] = Query(None),
+                         max_experience: Optional[float] = Query(None, ge=0, le=60), min_salary: Optional[int] = Query(None, ge=0),
+                         saved_only: bool = False, hide_applied: bool = False,
+                         sort: Literal["relevance", "newest", "salary"] = "relevance",
+                         auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    """Every open role across companies, filterable, each with the candidate's fit and why."""
+    profile = _me(db, auth_user)
+    applied, saved, companies = _context(db, profile)
+    all_jobs = _open_jobs(db)
+    wanted_skills = [s.strip().lower() for s in (skill or []) if s.strip()]
+    results = []
+    for job in all_jobs:
+        company = companies.get(job.company_id)
+        if q and not _matches_text(job, company, q):
+            continue
+        if location and (job.location or "").lower() != location.strip().lower():
+            continue
+        if work_mode and (job.work_mode or "") != work_mode:
+            continue
+        if employment_type and (job.employment_type or "") != employment_type:
+            continue
+        if company_id and job.company_id != company_id:
+            continue
+        if max_experience is not None and (job.min_experience or 0) > max_experience:
+            continue
+        if min_salary is not None and (job.salary_max or job.salary_min or 0) < min_salary:
+            continue
+        job_skills = {s.lower() for s in (job.required_skills or []) + (job.preferred_skills or [])}
+        if wanted_skills and not all(s in job_skills for s in wanted_skills):
+            continue
+        if saved_only and job.jd_id not in saved:
+            continue
+        if hide_applied and job.jd_id in applied:
+            continue
+        results.append(_job_card(job, companies, applied, saved, _fit(profile, job)))
+    if sort == "relevance":
+        results.sort(key=lambda r: -(r["fit"]["score"] or 0) if r["fit"]["available"] else 0)
+    elif sort == "salary":
+        results.sort(key=lambda r: -(r["salary_max"] or r["salary_min"] or 0))
+    facets = {
+        "locations": sorted({j.location for j in all_jobs if j.location}),
+        "companies": sorted(({"company_id": c.company_id, "name": c.name} for c in companies.values()
+                             if any(j.company_id == c.company_id for j in all_jobs)), key=lambda c: c["name"]),
+        "skills": sorted({s for j in all_jobs for s in (j.required_skills or [])}, key=str.lower),
+        "work_modes": sorted({j.work_mode for j in all_jobs if j.work_mode}),
+        "employment_types": sorted({j.employment_type for j in all_jobs if j.employment_type}),
+    }
+    return {"total": len(results), "open_jobs": len(all_jobs), "saved_count": len(saved), "results": results,
+            "facets": facets, "has_resume": bool(profile.resume_text)}
+
+
+@router.get("/recommendations")
+def recommended_jobs(limit: int = Query(10, ge=1, le=50), auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    """Open roles the candidate has not applied to, ranked by fit, each with strengths and skill gaps."""
+    profile = _me(db, auth_user)
+    if not profile.resume_text:
+        return {"has_resume": False, "results": [], "notice": "Upload your resume to get recommendations."}
+    applied, saved, companies = _context(db, profile)
+    cards = [_job_card(j, companies, applied, saved, _fit(profile, j)) for j in _open_jobs(db) if j.jd_id not in applied]
+    cards.sort(key=lambda r: (-(r["fit"]["score"] or 0), r["title"]))
+    worth = [c for c in cards if c["fit"]["band"] != "STRETCH"]
+    return {"has_resume": True, "results": (worth or cards)[:limit],
+            "notice": "Ranked by how well your resume matches each role's required skills, preferred skills and experience. "
+                      "This guidance is only shown to you; recruiters evaluate your application separately."}
+
+
+class SaveJobRequest(BaseModel):
+    jd_id: str
+
+
+@router.post("/saved-jobs", status_code=201)
+def save_job(payload: SaveJobRequest, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    profile = _me(db, auth_user)
+    jd = db.query(JobDescription).filter(JobDescription.jd_id == payload.jd_id, JobDescription.company_id.isnot(None)).first()
+    if not jd:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not db.query(SavedJob).filter(SavedJob.profile_id == profile.profile_id, SavedJob.jd_id == jd.jd_id).first():
+        db.add(SavedJob(profile_id=profile.profile_id, jd_id=jd.jd_id))
+        db.commit()
+    return {"jd_id": jd.jd_id, "saved": True}
+
+
+@router.delete("/saved-jobs/{jd_id}")
+def unsave_job(jd_id: str, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    profile = _me(db, auth_user)
+    db.query(SavedJob).filter(SavedJob.profile_id == profile.profile_id, SavedJob.jd_id == jd_id).delete()
+    db.commit()
+    return {"jd_id": jd_id, "saved": False}
 
 
 @router.post("/apply")

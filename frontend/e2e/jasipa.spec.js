@@ -104,7 +104,8 @@ test.describe.serial("JASIPA end to end", () => {
     await page.getByRole("button", { name: /Download original/ }).click();
     expect((await download).suggestedFilename()).toBe("jordan_rivera_resume.pdf");
     await shot(page, "04-candidate-resume");
-    await page.getByRole("link", { name: "Open roles" }).click();
+    await page.getByRole("link", { name: "Opportunities" }).click();
+    await page.getByRole("tab", { name: "All jobs" }).click();
     await page.locator(".card", { hasText: JOB_TITLE }).getByRole("button", { name: "Apply" }).click();
     await expect(page.getByRole("heading", { name: "Assessments" })).toBeVisible();
   });

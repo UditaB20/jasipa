@@ -89,6 +89,17 @@ class DatasetError(ValueError):
     pass
 
 
+# Illustrative listing details so the Opportunities hub has something to filter on. They never affect scoring.
+CATEGORY_LISTINGS = {
+    "ACCOUNTANT": ("Mumbai", "ONSITE", "FULL_TIME", 600000, 900000),
+    "BUSINESS-DEVELOPMENT": ("Bengaluru", "HYBRID", "FULL_TIME", 800000, 1400000),
+    "ENGINEERING": ("Pune", "ONSITE", "FULL_TIME", 900000, 1500000),
+    "FINANCE": ("Mumbai", "HYBRID", "FULL_TIME", 1000000, 1600000),
+    "HR": ("Remote", "REMOTE", "FULL_TIME", 700000, 1100000),
+    "INFORMATION-TECHNOLOGY": ("Hyderabad", "HYBRID", "FULL_TIME", 1000000, 1800000),
+}
+
+
 def category_job(db: Session, category: str) -> JobDescription:
     key = category.strip().upper()
     spec = CATEGORY_JOBS.get(key)
@@ -99,7 +110,9 @@ def category_job(db: Session, category: str) -> JobDescription:
     if jd:
         return jd
     from app.services.tenancy import assign_job, company_admin, default_company
-    jd = JobDescription(jd_id=jd_id, rubric_version="1.0", **spec)
+    listing = CATEGORY_LISTINGS.get(key)
+    extra = dict(zip(("location", "work_mode", "employment_type", "salary_min", "salary_max"), listing), salary_currency="INR") if listing else {}
+    jd = JobDescription(jd_id=jd_id, rubric_version="1.0", **spec, **extra)
     db.add(jd)
     company = default_company(db)
     if company is not None:  # Dataset jobs belong to the default workspace, staffed by its whole team.

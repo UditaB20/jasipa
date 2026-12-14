@@ -80,7 +80,7 @@ function CandidateApp({ user, onLogout }) {
   const section = route.split("/").filter(Boolean)[0] || "overview";
   const items = [
     { id: "overview", label: "My applications", icon: ClipboardList },
-    { id: "jobs", label: "Open roles", icon: Briefcase },
+    { id: "jobs", label: "Opportunities", icon: Briefcase },
     { id: "assessments", label: "Assessments", icon: FileText },
     { id: "profile", label: "Profile & resume", icon: UserRound },
   ];

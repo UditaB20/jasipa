@@ -45,6 +45,12 @@ Each hiring company has its own workspace (`companies`), with members (`users`) 
 * Dashboard counts, bias statistics, hiring outcomes, agent telemetry and the audit log are computed per company. The audit hash chain is shared and still verified end to end; each entry records its company (hash version 3).
 * Existing databases are upgraded on start-up: jobs and candidates without a company move to the default workspace (JASIPA Labs), whose original HR accounts become its members and every job's hiring team, and portal accounts get a profile.
 
+## Opportunities hub and Recommended Jobs
+
+Candidates browse every open role across companies on **Opportunities**. They can search by keyword and filter by location, work mode, job type, company, skill and their experience, then sort by best match, newest or salary. Any role can be saved for later.
+
+Each role shows the candidate's fit (Strong, Good, Partial or Stretch, with a 0–100 score) and **why**: the required and preferred skills their resume shows, the skill gaps, and whether their stated experience meets the minimum. The **Recommended for you** feed ranks roles they have not applied to by that fit. Fit uses the same deterministic matcher the Resume-Screener falls back to (`app/services/job_matching.py`), so it is instant, needs no LLM and is cached per resume and job version. It is guidance for the candidate only: it is not stored on applications, not shown to recruiters and not used in screening or decisions. HR sets location, work mode, job type and salary range when creating a job (`PATCH /api/jobs/{id}/details` to change them); these never affect scoring.
+
 ## Candidate Evaluation & Swarm Overview
 
 <p align="center">

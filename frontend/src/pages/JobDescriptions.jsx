@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Briefcase, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { createJob, getCompany, getJobRubric, getJobTeam, getJobs, getQuestionSet, getRubricVersions, regenerateQuestionSet, updateJobRubric, updateJobStatus, updateJobTeam } from "../services/api";
+import { formatSalary } from "../lib/format";
 import { Alert, Badge, Card, Drawer, EmptyState, ErrorState, Field, LoadingBlock, PageHeader, PageLoading, Spinner, Tabs, fmtDate, fmtDateTime, useAsync, useToast } from "../components/ui";
 
 export default function JobDescriptions() {
@@ -68,6 +69,7 @@ function JobDetail({ job, onChanged }) {
               <dt>Required skills</dt><dd><div className="chips">{job.required_skills.map((s) => <span key={s} className="chip">{s}</span>)}</div></dd>
               <dt>Preferred skills</dt><dd><div className="chips">{(job.preferred_skills || []).map((s) => <span key={s} className="chip">{s}</span>)}{!job.preferred_skills?.length && <span className="dim">None</span>}</div></dd>
               <dt>Education</dt><dd>{job.education_requirement || "—"}</dd>
+              <dt>Listing</dt><dd>{[job.location, { ONSITE: "On-site", HYBRID: "Hybrid", REMOTE: "Remote" }[job.work_mode], { FULL_TIME: "Full-time", PART_TIME: "Part-time", CONTRACT: "Contract", INTERNSHIP: "Internship" }[job.employment_type], formatSalary(job)].filter(Boolean).join(" · ") || "No location or salary set"}</dd>
             </dl>
           </Card>
         )}
@@ -278,7 +280,8 @@ function AssessmentPreview({ job }) {
 
 function CreateJobDrawer({ onClose, onCreated }) {
   const toast = useToast();
-  const [form, setForm] = useState({ title: "", department: "", description: "", required: "", preferred: "", min_experience: 2, education_requirement: "" });
+  const [form, setForm] = useState({ title: "", department: "", description: "", required: "", preferred: "", min_experience: 2, education_requirement: "",
+    location: "", work_mode: "", employment_type: "FULL_TIME", salary_min: "", salary_max: "", salary_currency: "INR" });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -291,6 +294,7 @@ function CreateJobDrawer({ onClose, onCreated }) {
     if (form.department.trim().length < 2) next.department = "Enter a department.";
     if (form.description.trim().length < 30) next.description = "Describe the responsibilities (at least 30 characters). Questions are generated from them.";
     if (!split(form.required).length) next.required = "List at least one required skill.";
+    if (form.salary_min && form.salary_max && Number(form.salary_min) > Number(form.salary_max)) next.salary = "Minimum salary is above the maximum.";
     setErrors(next);
     if (Object.keys(next).length) return;
     setBusy(true);
@@ -298,7 +302,10 @@ function CreateJobDrawer({ onClose, onCreated }) {
     try {
       const job = await createJob({ title: form.title.trim(), department: form.department.trim(), description: form.description.trim(),
         required_skills: split(form.required), preferred_skills: split(form.preferred), min_experience: Number(form.min_experience) || 0,
-        education_requirement: form.education_requirement.trim() || undefined });
+        education_requirement: form.education_requirement.trim() || undefined,
+        location: form.location.trim() || undefined, work_mode: form.work_mode || undefined, employment_type: form.employment_type || undefined,
+        salary_min: form.salary_min ? Number(form.salary_min) : undefined, salary_max: form.salary_max ? Number(form.salary_max) : undefined,
+        salary_currency: form.salary_min || form.salary_max ? form.salary_currency : undefined });
       toast(`${job.title} created with rubric v${job.rubric_version}.`);
       onCreated(job);
     } catch (err) {
@@ -323,6 +330,12 @@ function CreateJobDrawer({ onClose, onCreated }) {
           <Field className="span-2" label="Preferred skills" hint="Comma separated, optional"><input className="input" value={form.preferred} onChange={set("preferred")} /></Field>
           <Field label="Minimum years of experience"><input className="input num" type="number" min={0} max={40} value={form.min_experience} onChange={set("min_experience")} /></Field>
           <Field label="Education (optional)"><input className="input" value={form.education_requirement} onChange={set("education_requirement")} /></Field>
+          <Field label="Location" hint="Shown to candidates; not used in scoring"><input className="input" value={form.location} onChange={set("location")} placeholder="e.g. Bengaluru" /></Field>
+          <Field label="Work mode"><select className="select" value={form.work_mode} onChange={set("work_mode")}><option value="">Not specified</option><option value="ONSITE">On-site</option><option value="HYBRID">Hybrid</option><option value="REMOTE">Remote</option></select></Field>
+          <Field label="Job type"><select className="select" value={form.employment_type} onChange={set("employment_type")}><option value="FULL_TIME">Full-time</option><option value="PART_TIME">Part-time</option><option value="CONTRACT">Contract</option><option value="INTERNSHIP">Internship</option></select></Field>
+          <Field label="Currency"><select className="select" value={form.salary_currency} onChange={set("salary_currency")}><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></Field>
+          <Field label="Salary from (yearly, optional)" error={errors.salary}><input className="input num" type="number" min={0} value={form.salary_min} onChange={set("salary_min")} /></Field>
+          <Field label="Salary to (yearly, optional)"><input className="input num" type="number" min={0} value={form.salary_max} onChange={set("salary_max")} /></Field>
         </div>
       </div>
     </Drawer>

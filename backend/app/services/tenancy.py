@@ -34,6 +34,8 @@ DEMO_SECOND_JOB = {
     "description": "Build dashboards for retail clients.\nWrite SQL to model sales and inventory data.\nPresent insights to account teams.",
     "required_skills": ["SQL", "Excel", "Data Analysis"], "preferred_skills": ["Python", "Tableau"], "min_experience": 1,
     "education_requirement": "Bachelor's degree in a quantitative field",
+    "location": "Bengaluru", "work_mode": "REMOTE", "employment_type": "FULL_TIME",
+    "salary_min": 700000, "salary_max": 1200000, "salary_currency": "INR",
 }
 
 
