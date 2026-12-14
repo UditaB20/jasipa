@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database.session import SessionLocal, engine
 from app.services.tenancy import ensure_tenancy
+import app.services.application_status  # noqa: F401  (records candidate-facing stage events)
 from app.database.migrations import run_additive_migrations
 from app.api.auth import router as auth_router
 from app.api.jobs import router as jobs_router

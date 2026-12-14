@@ -82,6 +82,26 @@ class CandidateProfile(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class ApplicationEvent(Base):
+    """Candidate-facing history of one application: every stage change, in plain language, with its time.
+
+    Written automatically whenever an application's stage changes (see services/application_status.py),
+    plus decision events that carry the hiring team's optional message to the candidate.
+    """
+    __tablename__ = "application_events"
+
+    event_id = Column(String, primary_key=True, default=generate_uuid)
+    candidate_id = Column(String, ForeignKey("candidates.candidate_id"), nullable=False, index=True)
+    stage = Column(String, nullable=False)
+    previous_stage = Column(String, nullable=True)
+    title = Column(String, nullable=False)
+    message = Column(Text, nullable=True)
+    outcome = Column(String, nullable=True)  # Set on decision events: MOVING_FORWARD, NOT_SELECTED, INFO_REQUESTED
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    candidate = relationship("Candidate", back_populates="events")
+
+
 class SavedJob(Base):
     """A job a candidate bookmarked in the Opportunities hub."""
     __tablename__ = "saved_jobs"
@@ -155,6 +175,8 @@ class Candidate(Base):
     human_reviews = relationship("HumanReview", back_populates="candidate", cascade="all, delete-orphan", order_by="HumanReview.timestamp")
     hiring_outcomes = relationship("HiringOutcome", back_populates="candidate", cascade="all, delete-orphan")
     audit_logs = relationship("AuditLog", back_populates="candidate", cascade="all, delete-orphan")
+    events = relationship("ApplicationEvent", back_populates="candidate", cascade="all, delete-orphan",
+                          order_by="ApplicationEvent.created_at")
 
 
 class JobDescription(Base):

@@ -16,6 +16,7 @@ from sqlalchemy import or_
 
 from app.database.models import Assessment, Candidate, CandidateProfile, Company, JobDescription, SavedJob
 from app.services.job_matching import job_fit
+from app.services.application_status import candidate_status
 from app.services.resume_parser import ordered_sections
 from app.services.tenancy import copy_resume
 from app.database.session import get_db
@@ -236,6 +237,12 @@ def _context(db: Session, profile: CandidateProfile):
 
 def _fit(profile: CandidateProfile, job: JobDescription) -> dict:
     return job_fit(profile.resume_text, profile.resume_hash, profile.experience_years or 0.0, job)
+
+
+@router.get("/applications/{application_id}/status")
+def get_application_status(application_id: str, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    """Where this application is, when each step happened, what comes next and how it is handled. No scores."""
+    return candidate_status(db, _application(db, _me(db, auth_user), application_id))
 
 
 @router.get("/jobs")

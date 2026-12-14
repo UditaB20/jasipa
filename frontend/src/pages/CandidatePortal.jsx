@@ -2,12 +2,13 @@ import { useState } from "react";
 import { CheckCircle2, Download, FileText, Play, Send, Upload } from "lucide-react";
 import ResumeDocument from "../components/ResumeDocument";
 import {
-  downloadMyResume, getCandidateAssessments, getCandidateProfile, getCandidateTimeline,
+  downloadMyResume, getCandidateAssessments, getCandidateProfile,
   runSampleTests, submitCandidateBehavioral, submitCandidateTechnical, updateCandidateProfile, uploadCandidateResume,
 } from "../services/api";
 import { Alert, Badge, Card, EmptyState, ErrorState, Field, PageHeader, PageLoading, Spinner, useAsync, useToast } from "../components/ui";
 import { ResumeDropzone, validateResumeFile } from "./CandidatesList";
 import Opportunities from "./Opportunities";
+import ApplicationStatus from "./ApplicationStatus";
 
 const LOCKED = ["PANEL_EVALUATED", "BIAS_CHECKED", "HUMAN_REVIEW_PENDING", "INFO_REQUESTED", "DECIDED"];
 
@@ -41,38 +42,25 @@ function ApplicationPicker({ apps, selected, section }) {
 
 function Overview({ profile, apps, selected }) {
   const first = profile.name.split(" ")[0];
-  const { data: timeline } = useAsync(() => (selected ? getCandidateTimeline(selected.application_id) : Promise.resolve(null)), [selected?.application_id]);
   const next = !profile.has_resume ? { text: "Upload your resume so we can match you to roles.", href: "#/profile", cta: "Upload resume" }
     : !selected ? { text: "See the roles recommended for you and apply to the ones that fit.", href: "#/jobs", cta: "See opportunities" }
     : ["APPLIED", "RESUME_SCREENED", "TECHNICAL_ASSESSED"].includes(selected.current_stage) ? { text: "Complete your assessments so the hiring team can review your application.", href: `#/assessments?app=${selected.application_id}`, cta: "Open assessments" }
     : null;
   return (
     <div className="page page-narrow">
-      <PageHeader title={`Hello, ${first}`} subtitle={apps.length ? `You have ${apps.length} application${apps.length > 1 ? "s" : ""}.` : "You have not applied to a role yet."} />
+      <PageHeader title={`Hello, ${first}`} subtitle={apps.length ? `You have ${apps.length} application${apps.length > 1 ? "s" : ""}. This page updates by itself.` : "You have not applied to a role yet."} />
       {next && <div className="mb-16"><Alert tone="info" title="Next step" action={<a className="btn btn-primary btn-sm" href={next.href}>{next.cta}</a>}>{next.text}</Alert></div>}
-      {timeline?.info_requested && <div className="mb-16"><Alert tone="warning" title="The hiring team asked for more information">A recruiter will contact you about the next step.</Alert></div>}
       {apps.length > 1 && (
-        <Card title="Your applications" pad={false}>
+        <div className="mb-16"><Card title="Your applications" pad={false}>
           {apps.map((a) => (
             <a key={a.application_id} className={`list-item ${a.application_id === selected?.application_id ? "selected" : ""}`} href={`#/overview?app=${a.application_id}`}>
               <div><div className="cell-title">{a.job_title}</div><div className="cell-sub">{a.company_name} · {a.department}</div></div>
               <Badge tone={a.current_stage === "DECIDED" ? "neutral" : "accent"}>{STAGE_LABELS[a.current_stage] || a.current_stage}</Badge>
             </a>
           ))}
-        </Card>
-      )}
-      {selected && timeline && (
-        <div className="mt-16"><Card title="Application progress" subtitle={`${selected.job_title} at ${selected.company_name || "the company"}`}>
-          <div className="steps">
-            {timeline.timeline.map((s) => (
-              <div key={s.stage} className={`step ${s.status === "COMPLETED" ? "done" : s.status === "CURRENT" ? "current" : ""}`}>
-                <div className="step-bar" /><span>{s.label}</span>
-              </div>
-            ))}
-          </div>
-          <p className="xs dim mt-16">Only {selected.company_name || "this company"}'s hiring team for this role sees this application. Automated scoring helps them compare applications, but a person reviews every application and makes the decision.</p>
         </Card></div>
       )}
+      {selected && <ApplicationStatus key={selected.application_id} appId={selected.application_id} />}
     </div>
   );
 }
