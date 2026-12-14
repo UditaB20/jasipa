@@ -67,6 +67,7 @@ export const getRubricVersions = (id) => request(`/jobs/${id}/rubrics`);
 export const updateJobRubric = (id, data) => request(`/jobs/${id}/rubric`, { method: "PUT", body: data });
 export const getJobTeam = (id) => request(`/jobs/${id}/team`);
 export const updateJobTeam = (id, data) => request(`/jobs/${id}/team`, { method: "PUT", body: data });
+export const updateJobDetails = (id, data) => request(`/jobs/${id}/details`, { method: "PATCH", body: data });
 export const updateJobStatus = (id, status) => request(`/jobs/${id}/status`, { method: "PATCH", body: { status } });
 export const getQuestionSet = (jdId) => request(`/assessments/questions/${jdId}`);
 export const regenerateQuestionSet = (jdId) => post(`/assessments/questions/${jdId}/regenerate`);
@@ -114,6 +115,13 @@ export const uploadCandidateResume = (file) => {
 export const downloadMyResume = () => request("/candidate/resume");
 export const getCandidateApplications = () => request("/candidate/applications");
 export const getCandidateJobs = () => request("/candidate/jobs");
+export const getOpportunities = (filters = {}) => {
+  const params = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== "" && v != null && v !== false));
+  return request(`/candidate/opportunities?${params}`);
+};
+export const getRecommendations = (limit = 10) => request(`/candidate/recommendations?limit=${limit}`);
+export const saveJob = (jd_id) => post("/candidate/saved-jobs", { jd_id });
+export const unsaveJob = (jd_id) => request(`/candidate/saved-jobs/${encodeURIComponent(jd_id)}`, { method: "DELETE" });
 export const applyCandidateJob = (jd_id) => post("/candidate/apply", { jd_id });
 // Candidates can hold several applications; appId selects one (the most recent active one when omitted).
 const appQuery = (appId) => (appId ? `?application_id=${encodeURIComponent(appId)}` : "");

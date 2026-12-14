@@ -65,3 +65,17 @@ export function resumeSections(sections, text) {
   if (!text) return [];
   return [{ title: null, key: "body", lines: text.split(/\n+/).map((l) => l.trim()).filter(Boolean) }];
 }
+
+/** Salary range for a job listing, e.g. "₹7 – 12 LPA" for INR or "USD 90,000 – 120,000". Null when no salary is set. */
+export function formatSalary(job) {
+  const { salary_min: lo, salary_max: hi, salary_currency: cur } = job || {};
+  if (!lo && !hi) return null;
+  if (cur === "INR") {
+    const lakh = (n) => String(Math.round((n / 100000) * 10) / 10);
+    if (lo && hi) return `₹${lakh(lo)} – ${lakh(hi)} LPA`;
+    return `₹${lakh(lo || hi)}${lo ? "+" : ""} LPA`;
+  }
+  const prefix = cur ? `${cur} ` : "";
+  if (lo && hi) return `${prefix}${lo.toLocaleString("en-US")} – ${hi.toLocaleString("en-US")}`;
+  return `${prefix}${(lo || hi).toLocaleString("en-US")}${lo ? "+" : ""}`;
+}

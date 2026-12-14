@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional
+from pydantic import BaseModel, Field, field_validator, model_validator
+from typing import List, Literal, Optional
 from datetime import datetime
 
 class JobDescriptionBase(BaseModel):
@@ -37,7 +37,30 @@ class JobDescriptionBase(BaseModel):
         except Exception:
             return 0
 
-class JobDescriptionCreate(JobDescriptionBase):
+WorkMode = Literal["ONSITE", "HYBRID", "REMOTE"]
+EmploymentType = Literal["FULL_TIME", "PART_TIME", "CONTRACT", "INTERNSHIP"]
+
+
+class JobDiscoveryFields(BaseModel):
+    location: Optional[str] = Field(None, max_length=120)
+    work_mode: Optional[WorkMode] = None
+    employment_type: Optional[EmploymentType] = None
+    salary_min: Optional[int] = Field(None, ge=0, le=100_000_000)
+    salary_max: Optional[int] = Field(None, ge=0, le=100_000_000)
+    salary_currency: Optional[str] = Field(None, max_length=3)
+
+    @model_validator(mode="after")
+    def salary_range(self):
+        if self.salary_min is not None and self.salary_max is not None and self.salary_min > self.salary_max:
+            raise ValueError("Minimum salary cannot be above the maximum.")
+        if self.location is not None:
+            self.location = " ".join(self.location.split()) or None
+        if self.salary_currency:
+            self.salary_currency = self.salary_currency.upper()
+        return self
+
+
+class JobDescriptionCreate(JobDescriptionBase, JobDiscoveryFields):
     # Hiring team besides the creator (who becomes the owner). Members must belong to the same company.
     team_user_ids: List[str] = Field(default_factory=list, max_length=50)
 
@@ -62,7 +85,7 @@ class JobDescriptionUpdate(BaseModel):
 
 
 
-class JobDescriptionResponse(JobDescriptionBase):
+class JobDescriptionResponse(JobDescriptionBase, JobDiscoveryFields):
     jd_id: str
     rubric_version: str
     company_id: Optional[str] = None

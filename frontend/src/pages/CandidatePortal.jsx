@@ -1,26 +1,27 @@
 import { useState } from "react";
-import { Briefcase, CheckCircle2, Download, FileText, Play, Send, Upload } from "lucide-react";
+import { CheckCircle2, Download, FileText, Play, Send, Upload } from "lucide-react";
 import ResumeDocument from "../components/ResumeDocument";
 import {
-  applyCandidateJob, downloadMyResume, getCandidateAssessments, getCandidateJobs, getCandidateProfile, getCandidateTimeline,
+  downloadMyResume, getCandidateAssessments, getCandidateProfile, getCandidateTimeline,
   runSampleTests, submitCandidateBehavioral, submitCandidateTechnical, updateCandidateProfile, uploadCandidateResume,
 } from "../services/api";
 import { Alert, Badge, Card, EmptyState, ErrorState, Field, PageHeader, PageLoading, Spinner, useAsync, useToast } from "../components/ui";
 import { ResumeDropzone, validateResumeFile } from "./CandidatesList";
+import Opportunities from "./Opportunities";
 
 const LOCKED = ["PANEL_EVALUATED", "BIAS_CHECKED", "HUMAN_REVIEW_PENDING", "INFO_REQUESTED", "DECIDED"];
 
 export default function CandidatePortal({ section, query = "" }) {
   const appId = new URLSearchParams(query).get("app") || "";
   const { data, loading, error, reload } = useAsync(
-    () => Promise.all([getCandidateProfile(), getCandidateJobs()]), []);
+    () => Promise.all([getCandidateProfile()]), []);
   if (loading && !data) return <PageLoading />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
-  const [profile, jobs] = data;
+  const [profile] = data;
   const apps = profile.applications || [];
   const selected = apps.find((a) => a.application_id === appId) || apps.find((a) => a.application_id === profile.candidate_id) || apps[0] || null;
 
-  if (section === "jobs") return <JobsSection profile={profile} jobs={jobs} onChange={reload} />;
+  if (section === "jobs") return <Opportunities profile={profile} onChange={reload} />;
   if (section === "assessments") return <AssessmentsSection apps={apps} selected={selected} onChange={reload} />;
   if (section === "profile") return <ProfileSection profile={profile} onChange={reload} />;
   return <Overview profile={profile} apps={apps} selected={selected} />;
@@ -42,7 +43,7 @@ function Overview({ profile, apps, selected }) {
   const first = profile.name.split(" ")[0];
   const { data: timeline } = useAsync(() => (selected ? getCandidateTimeline(selected.application_id) : Promise.resolve(null)), [selected?.application_id]);
   const next = !profile.has_resume ? { text: "Upload your resume so we can match you to roles.", href: "#/profile", cta: "Upload resume" }
-    : !selected ? { text: "Browse open roles and apply to the ones that fit you.", href: "#/jobs", cta: "Browse roles" }
+    : !selected ? { text: "See the roles recommended for you and apply to the ones that fit.", href: "#/jobs", cta: "See opportunities" }
     : ["APPLIED", "RESUME_SCREENED", "TECHNICAL_ASSESSED"].includes(selected.current_stage) ? { text: "Complete your assessments so the hiring team can review your application.", href: `#/assessments?app=${selected.application_id}`, cta: "Open assessments" }
     : null;
   return (
@@ -81,48 +82,6 @@ const STAGE_LABELS = {
   BEHAVIORAL_ASSESSED: "Assessments done", PANEL_EVALUATED: "Team review", BIAS_CHECKED: "Team review", HUMAN_REVIEW_PENDING: "Team review",
   INFO_REQUESTED: "Info requested", DECIDED: "Decision made",
 };
-
-function JobsSection({ profile, jobs, onChange }) {
-  const toast = useToast();
-  const [applying, setApplying] = useState(null);
-  const [open, setOpen] = useState(null);
-
-  const apply = async (job) => {
-    setApplying(job.jd_id);
-    try {
-      const res = await applyCandidateJob(job.jd_id);
-      toast(`Application submitted for ${job.title}.`);
-      await onChange();
-      window.location.hash = `/assessments?app=${res.application_id}`;
-    } catch (err) {
-      toast(err.message, "error");
-    } finally {
-      setApplying(null);
-    }
-  };
-
-  return (
-    <div className="page page-narrow">
-      <PageHeader title="Open roles" subtitle="Applying uses the resume on your profile. Each application goes only to that company's hiring team." />
-      {!profile.has_resume && <div className="mb-16"><Alert tone="info" action={<a className="btn btn-secondary btn-sm" href="#/profile">Upload resume</a>}>Upload your resume before applying.</Alert></div>}
-      {jobs.length === 0 ? <Card><EmptyState icon={Briefcase} title="No open roles right now">Check back soon.</EmptyState></Card> : (
-        <div className="stack">
-          {jobs.map((job) => (
-            <Card key={job.jd_id} title={job.title} subtitle={`${job.company_name || "Company"} · ${job.department} · ${job.min_experience}+ years`}
-              actions={job.applied ? <a href={`#/overview?app=${job.application_id}`}><Badge tone="success">Applied</Badge></a> : (
-                <button className="btn btn-primary btn-sm" disabled={!profile.has_resume || applying} onClick={() => apply(job)}>
-                  {applying === job.jd_id && <Spinner />}Apply
-                </button>)}>
-              <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>{open === job.jd_id ? job.description : job.description.split("\n")[0]}</p>
-              <div className="chips mt-12">{job.required_skills.map((sk) => <span key={sk} className="chip">{sk}</span>)}</div>
-              {job.description.includes("\n") && <button className="link-btn small mt-8" onClick={() => setOpen(open === job.jd_id ? null : job.jd_id)}>{open === job.jd_id ? "Show less" : "Full description"}</button>}
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function AssessmentsSection({ apps, selected, onChange }) {
   const appId = selected?.application_id;

@@ -43,6 +43,8 @@ def create_job_description(
         company_id=current_user["company_id"],
         owner_user_id=current_user["user_id"],
         status="OPEN",
+        location=payload.location, work_mode=payload.work_mode, employment_type=payload.employment_type,
+        salary_min=payload.salary_min, salary_max=payload.salary_max, salary_currency=payload.salary_currency,
     )
     db.add(jd)
     db.flush()
@@ -256,4 +258,34 @@ def update_job_status(jd_id: str, payload: JobStatusUpdate, current_user: dict =
     db.refresh(jd)
     log_event(db, stage="JD_STATUS_CHANGED", event=f"{jd.title}: {previous} -> {jd.status}", agent=f"HR ({current_user['name']})",
               input_reference={"jd_id": jd.jd_id, "previous": previous, "status": jd.status}, model_name="n/a")
+    return jd
+
+
+class JobDetailsUpdate(BaseModel):
+    location: str | None = Field(None, max_length=120)
+    work_mode: Literal["ONSITE", "HYBRID", "REMOTE"] | None = None
+    employment_type: Literal["FULL_TIME", "PART_TIME", "CONTRACT", "INTERNSHIP"] | None = None
+    salary_min: int | None = Field(None, ge=0, le=100_000_000)
+    salary_max: int | None = Field(None, ge=0, le=100_000_000)
+    salary_currency: str | None = Field(None, max_length=3)
+
+
+@router.patch("/{jd_id}/details", response_model=JobDescriptionResponse)
+def update_job_details(jd_id: str, payload: JobDetailsUpdate, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
+    """Location, work mode, employment type and salary range. These do not affect scoring."""
+    jd = require_job_manager(db, current_user, get_job(db, current_user, jd_id))
+    changes = payload.model_dump(exclude_unset=True)
+    merged = {k: changes.get(k, getattr(jd, k)) for k in ("salary_min", "salary_max")}
+    if merged["salary_min"] is not None and merged["salary_max"] is not None and merged["salary_min"] > merged["salary_max"]:
+        raise HTTPException(status_code=422, detail="Minimum salary cannot be above the maximum.")
+    for key, value in changes.items():
+        if isinstance(value, str):
+            value = " ".join(value.split()) or None
+            if key == "salary_currency" and value:
+                value = value.upper()
+        setattr(jd, key, value)
+    db.commit()
+    db.refresh(jd)
+    log_event(db, stage="JD_DETAILS_UPDATED", event=f"Listing details updated for {jd.title}", agent=f"HR ({current_user['name']})",
+              input_reference={"jd_id": jd.jd_id, **changes}, model_name="n/a")
     return jd

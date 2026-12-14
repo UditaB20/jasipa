@@ -82,6 +82,16 @@ class CandidateProfile(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class SavedJob(Base):
+    """A job a candidate bookmarked in the Opportunities hub."""
+    __tablename__ = "saved_jobs"
+
+    saved_id = Column(String, primary_key=True, default=generate_uuid)
+    profile_id = Column(String, ForeignKey("candidate_profiles.profile_id"), nullable=False, index=True)
+    jd_id = Column(String, ForeignKey("job_descriptions.jd_id"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class Candidate(Base):
     """One application dossier: a person's resume as submitted to one company's job, plus its evaluation.
 
@@ -162,6 +172,13 @@ class JobDescription(Base):
     company_id = Column(String, ForeignKey("companies.company_id"), nullable=True, index=True)
     owner_user_id = Column(String, ForeignKey("users.user_id"), nullable=True, index=True)
     status = Column(String, default="OPEN", index=True)  # OPEN (accepting applications) or CLOSED
+    # Discovery fields shown and filtered in the candidate Opportunities hub (all optional).
+    location = Column(String, nullable=True, index=True)
+    work_mode = Column(String, nullable=True)  # ONSITE, HYBRID, REMOTE
+    employment_type = Column(String, nullable=True)  # FULL_TIME, PART_TIME, CONTRACT, INTERNSHIP
+    salary_min = Column(Integer, nullable=True)  # Annual, in salary_currency
+    salary_max = Column(Integer, nullable=True)
+    salary_currency = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
