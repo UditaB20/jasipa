@@ -8,6 +8,20 @@ from app.schemas.rubric import RubricResponse, RubricUpdate
 from app.services.rubric_service import get_or_create_rubric, next_version
 from app.services.audit_service import log_event
 from app.auth.security import require_hr
+from app.database.models import JobTeamMember, User
+from app.services.access import can_manage_job, company_jobs, get_job, require_job_manager
+from app.services.tenancy import set_job_team
+from pydantic import BaseModel, Field
+from typing import Literal
+
+
+class JobStatusUpdate(BaseModel):
+    status: Literal["OPEN", "CLOSED"]
+
+
+class JobTeamUpdate(BaseModel):
+    user_ids: List[str] = Field(default_factory=list, max_length=50)
+    owner_user_id: str | None = None
 
 router = APIRouter(prefix="/jobs", tags=["Job Descriptions"])
 
@@ -25,9 +39,18 @@ def create_job_description(
         preferred_skills=payload.preferred_skills or [],
         min_experience=payload.min_experience,
         education_requirement=payload.education_requirement,
-        rubric_version="1.0"
+        rubric_version="1.0",
+        company_id=current_user["company_id"],
+        owner_user_id=current_user["user_id"],
+        status="OPEN",
     )
     db.add(jd)
+    db.flush()
+    try:
+        set_job_team(db, jd, payload.team_user_ids, added_by=current_user["user_id"])
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
     db.commit()
     db.refresh(jd)
 
@@ -48,21 +71,15 @@ def create_job_description(
 
 @router.get("/", response_model=List[JobDescriptionResponse])
 def list_job_descriptions(current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    return db.query(JobDescription).order_by(JobDescription.created_at.desc()).all()
+    return company_jobs(db, current_user).order_by(JobDescription.created_at.desc()).all()
 
 @router.get("/{jd_id}", response_model=JobDescriptionResponse)
 def get_job_description(jd_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    jd = db.query(JobDescription).filter(JobDescription.jd_id == jd_id).first()
-    if not jd:
-        raise HTTPException(status_code=404, detail="Job description not found")
-    return jd
+    return get_job(db, current_user, jd_id)
 
 @router.get("/{jd_id}/rubric", response_model=RubricResponse)
 def get_job_rubric(jd_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    jd = db.query(JobDescription).filter(JobDescription.jd_id == jd_id).first()
-    if not jd:
-        raise HTTPException(status_code=404, detail="Job description not found")
-    rubric = get_or_create_rubric(db, jd)
+    rubric = get_or_create_rubric(db, get_job(db, current_user, jd_id))
     return rubric
 
 @router.put("/{jd_id}/rubric", response_model=RubricResponse)
@@ -76,9 +93,7 @@ def update_job_rubric(
     Allows authorized HR to customize the AI-generated scoring rubric, weights,
     and competency criteria for a specific job description.
     """
-    jd = db.query(JobDescription).filter(JobDescription.jd_id == jd_id).first()
-    if not jd:
-        raise HTTPException(status_code=404, detail="Job description not found")
+    jd = require_job_manager(db, current_user, get_job(db, current_user, jd_id))
 
     current = get_or_create_rubric(db, jd)
     # Edits create a new rubric version; earlier versions stay intact because past decisions reference them.
@@ -195,4 +210,50 @@ def update_job_rubric(
 @router.get("/{jd_id}/rubrics", response_model=List[RubricResponse])
 def list_rubric_versions(jd_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     """Full rubric history for a job, oldest first."""
+    get_job(db, current_user, jd_id)
     return db.query(Rubric).filter(Rubric.jd_id == jd_id).order_by(Rubric.created_at.asc()).all()
+
+
+def _team_payload(db: Session, current_user: dict, jd: JobDescription) -> dict:
+    members = {u.user_id: u for u in db.query(User).filter(User.company_id == jd.company_id).all()}
+    team_ids = [row.user_id for row in db.query(JobTeamMember).filter(JobTeamMember.jd_id == jd.jd_id).all()]
+    person = lambda uid: {"user_id": uid, "name": members[uid].name, "email": members[uid].email, "role": members[uid].role} if uid in members else None
+    return {"jd_id": jd.jd_id, "status": jd.status or "OPEN", "owner": person(jd.owner_user_id),
+            "team": [p for p in (person(uid) for uid in team_ids) if p], "can_manage": can_manage_job(db, current_user, jd)}
+
+
+@router.get("/{jd_id}/team")
+def get_job_team(jd_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
+    """Owner and hiring team: the people (with company admins) who see this job's applications."""
+    return _team_payload(db, current_user, get_job(db, current_user, jd_id))
+
+
+@router.put("/{jd_id}/team")
+def update_job_team(jd_id: str, payload: JobTeamUpdate, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
+    jd = require_job_manager(db, current_user, get_job(db, current_user, jd_id))
+    if payload.owner_user_id and payload.owner_user_id != jd.owner_user_id:
+        if not db.query(User).filter(User.user_id == payload.owner_user_id, User.company_id == jd.company_id).first():
+            raise HTTPException(status_code=422, detail="The owner must belong to the job's company.")
+        jd.owner_user_id = payload.owner_user_id
+    try:
+        team = set_job_team(db, jd, payload.user_ids, added_by=current_user["user_id"])
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc))
+    db.commit()
+    log_event(db, stage="JD_TEAM_UPDATED", event=f"Hiring team updated for {jd.title}", agent=f"HR ({current_user['name']})",
+              input_reference={"jd_id": jd.jd_id, "owner_user_id": jd.owner_user_id, "team_user_ids": team}, model_name="n/a")
+    return _team_payload(db, current_user, jd)
+
+
+@router.patch("/{jd_id}/status", response_model=JobDescriptionResponse)
+def update_job_status(jd_id: str, payload: JobStatusUpdate, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
+    """Closing a job stops new applications; existing applications continue through the pipeline."""
+    jd = require_job_manager(db, current_user, get_job(db, current_user, jd_id))
+    previous = jd.status or "OPEN"
+    jd.status = payload.status
+    db.commit()
+    db.refresh(jd)
+    log_event(db, stage="JD_STATUS_CHANGED", event=f"{jd.title}: {previous} -> {jd.status}", agent=f"HR ({current_user['name']})",
+              input_reference={"jd_id": jd.jd_id, "previous": previous, "status": jd.status}, model_name="n/a")
+    return jd

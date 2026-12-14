@@ -10,6 +10,7 @@ from app.config import settings
 from app.database.models import Candidate, JobDescription
 from app.database.session import get_db
 from app.schemas.candidate import CandidateCreate, CandidateDetailResponse, CandidateResponse, CandidateUpdate
+from app.services.access import get_candidate, get_job, require_job_manager, visible_candidates
 from app.services.audit_service import log_event
 from app.services.pipeline_service import screen_candidate
 from app.services.resume_parser import ResumeFileError, extract_preliminary_metadata, text_hash
@@ -24,12 +25,18 @@ def _actor(user: dict) -> str:
     return f"HR ({user.get('name') or user.get('email')})"
 
 
-def _valid_jd(db: Session, jd_id: Optional[str]) -> Optional[str]:
+def _valid_jd(db: Session, user: dict, jd_id: Optional[str]) -> Optional[str]:
+    """A job of the caller's company that the caller works on (otherwise they could not see the record afterwards)."""
     if not jd_id:
         return None
-    if not db.query(JobDescription).filter(JobDescription.jd_id == jd_id).first():
-        raise HTTPException(status_code=422, detail="Selected job does not exist.")
+    jd = get_job(db, user, jd_id, detail="Selected job does not exist.") if jd_id else None
+    require_job_manager(db, user, jd)
     return jd_id
+
+
+def _company_record(db: Session, user: dict, email: str) -> Optional[Candidate]:
+    """Records are matched by email within the caller's company only; other companies' applicants are invisible."""
+    return db.query(Candidate).filter(Candidate.company_id == user["company_id"], Candidate.email == email).first()
 
 
 def _clean_cohort(value: Optional[str]) -> Optional[str]:
@@ -43,7 +50,7 @@ def create_candidate(payload: CandidateCreate, current_user: dict = Depends(requ
         email = normalize_email(payload.email)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    if db.query(Candidate).filter(Candidate.email == email).first():
+    if _company_record(db, current_user, email):
         raise HTTPException(status_code=409, detail="A candidate with this email already exists.")
     meta = extract_preliminary_metadata(payload.resume_text or "") if payload.resume_text else None
     candidate = Candidate(
@@ -52,7 +59,8 @@ def create_candidate(payload: CandidateCreate, current_user: dict = Depends(requ
         skills_extracted=(meta["skills"] if meta else []), resume_profile=(meta["profile"] if meta else {}),
         experience_years=payload.experience_years or (meta["experience_years"] if meta else 0.0),
         education=payload.education or (meta["education"] if meta else None),
-        target_jd_id=_valid_jd(db, payload.target_jd_id), current_stage="APPLIED", source="hr_entry")
+        target_jd_id=_valid_jd(db, current_user, payload.target_jd_id), current_stage="APPLIED", source="hr_entry",
+        company_id=current_user["company_id"], created_by_user_id=current_user["user_id"])
     db.add(candidate)
     db.commit()
     db.refresh(candidate)
@@ -77,8 +85,10 @@ async def upload_candidate_resume(
         email = normalize_email(email)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    target_jd_id = _valid_jd(db, target_jd_id)
-    candidate = db.query(Candidate).filter(Candidate.email == email).first()
+    target_jd_id = _valid_jd(db, current_user, target_jd_id)
+    candidate = _company_record(db, current_user, email)
+    if candidate and not visible_candidates(db, current_user).filter(Candidate.candidate_id == candidate.candidate_id).first():
+        raise HTTPException(status_code=409, detail="A candidate with this email already exists in your company, on a job you are not part of.")
     created = candidate is None
     if candidate and candidate.source == "dataset_import":
         raise HTTPException(status_code=409, detail="This email belongs to an imported dataset record; dataset resumes are not replaced by uploads.")
@@ -87,7 +97,8 @@ async def upload_candidate_resume(
     if created:
         candidate = Candidate(name=" ".join(name.split()), email=email, phone=phone, cohort_tag=_clean_cohort(cohort_tag),
                               target_jd_id=target_jd_id, current_stage="APPLIED", skills_extracted=[], resume_profile={},
-                              source="hr_upload")
+                              source="hr_upload", company_id=current_user["company_id"],
+                              created_by_user_id=current_user["user_id"])
         db.add(candidate)
     else:
         candidate.name = " ".join(name.split())
@@ -116,8 +127,8 @@ async def upload_candidate_resume(
 
 @router.get("/{candidate_id}/resume")
 def download_resume(candidate_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    cand = db.query(Candidate).filter(Candidate.candidate_id == candidate_id).first()
-    path = resume_file_path(cand) if cand else None
+    cand = get_candidate(db, current_user, candidate_id)
+    path = resume_file_path(cand)
     if not path:
         raise HTTPException(status_code=404, detail="No resume file is stored for this candidate.")
     media = "application/pdf" if path.endswith(".pdf") else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -128,7 +139,7 @@ def download_resume(candidate_id: str, current_user: dict = Depends(require_hr),
 @router.get("/", response_model=List[CandidateResponse])
 def list_candidates(stage: Optional[str] = None, jd_id: Optional[str] = None,
                     current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    query = db.query(Candidate)
+    query = visible_candidates(db, current_user)
     if stage:
         query = query.filter(Candidate.current_stage.in_(stage.split(",")))
     if jd_id:
@@ -139,17 +150,12 @@ def list_candidates(stage: Optional[str] = None, jd_id: Optional[str] = None,
 @router.get("/{candidate_id}", response_model=CandidateDetailResponse)
 def get_candidate_details(candidate_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     """Full evaluation dossier. HR only: it contains answer keys, scores and bias analysis."""
-    cand = db.query(Candidate).filter(Candidate.candidate_id == candidate_id).first()
-    if not cand:
-        raise HTTPException(status_code=404, detail="Candidate not found")
-    return cand
+    return get_candidate(db, current_user, candidate_id)
 
 
 @router.patch("/{candidate_id}", response_model=CandidateResponse)
 def update_candidate(candidate_id: str, payload: CandidateUpdate, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    cand = db.query(Candidate).filter(Candidate.candidate_id == candidate_id).first()
-    if not cand:
-        raise HTTPException(status_code=404, detail="Candidate not found")
+    cand = get_candidate(db, current_user, candidate_id)
     update_data = payload.model_dump(exclude_unset=True)
 
     if "current_stage" in update_data:
@@ -161,14 +167,15 @@ def update_candidate(candidate_id: str, payload: CandidateUpdate, current_user: 
             update_data["email"] = normalize_email(update_data["email"])
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
-        if db.query(Candidate).filter(Candidate.email == update_data["email"], Candidate.candidate_id != cand.candidate_id).first():
+        if db.query(Candidate).filter(Candidate.company_id == cand.company_id, Candidate.email == update_data["email"],
+                                      Candidate.candidate_id != cand.candidate_id).first():
             raise HTTPException(status_code=409, detail="Another candidate already uses this email.")
     if "resume_text" in update_data and cand.current_stage in LOCKED_STAGES:
         raise HTTPException(status_code=409, detail="Resume text cannot change while the candidate is under panel review.")
     if "target_jd_id" in update_data:
         if cand.current_stage in LOCKED_STAGES:
             raise HTTPException(status_code=409, detail="The target job cannot change while the candidate is under panel review.")
-        update_data["target_jd_id"] = _valid_jd(db, update_data["target_jd_id"])
+        update_data["target_jd_id"] = _valid_jd(db, current_user, update_data["target_jd_id"])
     if "cohort_tag" in update_data:
         update_data["cohort_tag"] = _clean_cohort(update_data["cohort_tag"])
 

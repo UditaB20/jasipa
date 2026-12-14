@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.auth.security import require_hr
 from app.database.models import Candidate
 from app.database.session import get_db
+from app.services.access import get_candidate, get_job
 from app.services.pipeline_service import PipelineError, run_candidate_pipeline, screen_candidate
 
 router = APIRouter(prefix="/pipeline", tags=["Agent Pipeline Orchestration"])
@@ -17,16 +18,13 @@ class PipelineRunRequest(BaseModel):
     jd_id: Optional[str] = None
 
 
-def _candidate(db: Session, candidate_id: str) -> Candidate:
-    cand = db.query(Candidate).filter(Candidate.candidate_id == candidate_id).first()
-    if not cand:
-        raise HTTPException(status_code=404, detail="Candidate not found")
-    return cand
+def _candidate(db: Session, user: dict, candidate_id: str) -> Candidate:
+    return get_candidate(db, user, candidate_id)
 
 
 @router.post("/run-screen-resume")
 def run_screen_resume(req: PipelineRunRequest, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    cand = _candidate(db, req.candidate_id)
+    cand = _candidate(db, current_user, req.candidate_id)
     if cand.current_stage == "DECIDED":
         raise HTTPException(status_code=409, detail="A final decision has already been recorded for this candidate.")
     try:
@@ -38,7 +36,9 @@ def run_screen_resume(req: PipelineRunRequest, current_user: dict = Depends(requ
 @router.post("/run-full-graph")
 def run_full_graph_orchestration(req: PipelineRunRequest, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     """Runs the full swarm (screening, skill, behavioral → panel → bias check) and leaves the candidate awaiting a human decision."""
-    cand = _candidate(db, req.candidate_id)
+    cand = _candidate(db, current_user, req.candidate_id)
+    if req.jd_id:
+        get_job(db, current_user, req.jd_id)
     try:
         return run_candidate_pipeline(db, cand, actor=current_user["email"], jd_id=req.jd_id)
     except PipelineError as exc:

@@ -8,7 +8,8 @@ against the job for their dataset category by the real Resume-Screener; everythi
     python scripts/seed_data.py --per-category 20
     python scripts/seed_data.py --demo-accounts      # also create two empty candidate portal logins
 
-HR accounts are defined in app/auth/security.py (hr@jasipa.ai / admin123, reviewer@jasipa.ai / reviewer123).
+HR accounts live in the users table; the default workspace (JASIPA Labs) is created with hr@jasipa.ai / admin123,
+recruiter@jasipa.ai / admin123 and reviewer@jasipa.ai / reviewer123 (see app/services/tenancy.py).
 """
 import argparse
 import os
@@ -26,9 +27,7 @@ def seed_database(csv_path: str = DEFAULT_CSV, per_category: int = 8, demo_accou
                   categories=None):
     if not use_llm:
         settings.LLM_PROVIDER = "mock"
-    from app.auth.security import hash_password
     from app.database.migrations import run_additive_migrations
-    from app.database.models import Candidate
     from app.database.session import Base, SessionLocal, engine
     from app.services.dataset_import import CATEGORY_JOBS, import_resumes
     from app.services.assessment_service import get_question_set_for_jd
@@ -37,17 +36,20 @@ def seed_database(csv_path: str = DEFAULT_CSV, per_category: int = 8, demo_accou
     print("Resetting database...")
     Base.metadata.drop_all(bind=engine)
     run_additive_migrations(engine)
+    from app.services.tenancy import ensure_tenancy, seed_second_company
+    from app.api.auth import create_candidate_account
     with SessionLocal() as db:
+        ensure_tenancy(db)
         stats = import_resumes(db, csv_path, categories or sorted(CATEGORY_JOBS), per_category, actor="seed")
         print(f"Imported {stats['imported']} dataset resumes: {stats['per_category']}")
         for jd in db.query(JobDescription).all():
             get_question_set_for_jd(db, jd)  # warm the assessment cache so the portal opens instantly
         if demo_accounts:
             for name, email, password in DEMO_ACCOUNTS:
-                db.add(Candidate(name=name, email=email, password_hash=hash_password(password), source="candidate_portal",
-                                 current_stage="REGISTERED", skills_extracted=[], resume_profile={}))
-            db.commit()
+                create_candidate_account(db, name, email, password)
             print("Created empty portal accounts: " + ", ".join(e for _, e, _ in DEMO_ACCOUNTS))
+            company = seed_second_company(db)
+            print(f"Created second company workspace: {company.name} (admin@northwind.example / northwind123)")
     return stats
 
 

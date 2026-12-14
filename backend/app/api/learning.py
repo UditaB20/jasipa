@@ -7,6 +7,8 @@ from app.database.models import Candidate, HiringOutcome, HumanReview, PanelDeci
 from app.schemas.outcome import HiringOutcomeCreate, HiringOutcomeResponse
 from app.auth.security import require_hr
 from app.services.outcome_service import OutcomeRecordingService
+from app.services.access import get_candidate, visible_candidates
+
 
 router = APIRouter(prefix="/learning", tags=["Hiring Outcomes & Learning Analytics"])
 TEST_MARKERS = ("test", "demo", "mock", "e2e")
@@ -20,9 +22,7 @@ def is_test_candidate(candidate: Candidate) -> bool:
 @router.post("/outcomes", response_model=HiringOutcomeResponse)
 @router.post("/outcomes/record", response_model=HiringOutcomeResponse, include_in_schema=False)
 def record_hiring_outcome(payload: HiringOutcomeCreate, user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    candidate = db.query(Candidate).filter(Candidate.candidate_id == payload.candidate_id).first()
-    if not candidate:
-        raise HTTPException(status_code=404, detail="Candidate not found")
+    candidate = get_candidate(db, user, payload.candidate_id)
     if is_test_candidate(candidate):
         raise HTTPException(status_code=400, detail="Test/demo candidates are excluded from hiring outcome tracking")
     try:
@@ -37,7 +37,8 @@ def record_hiring_outcome(payload: HiringOutcomeCreate, user: dict = Depends(req
 
 @router.get("/outcomes", response_model=list[HiringOutcomeResponse])
 def list_hiring_outcomes(user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    return [outcome for outcome, candidate in db.query(HiringOutcome, Candidate).join(Candidate).order_by(HiringOutcome.updated_at.desc()).all() if not is_test_candidate(candidate)]
+    return [outcome for outcome, candidate in db.query(HiringOutcome, Candidate).join(Candidate).filter(
+        Candidate.candidate_id.in_(visible_candidates(db, user).with_entities(Candidate.candidate_id))).order_by(HiringOutcome.updated_at.desc()).all() if not is_test_candidate(candidate)]
 
 
 @router.get("/eligible")
@@ -48,7 +49,7 @@ def eligible_for_outcome(user: dict = Depends(require_hr), db: Session = Depends
         return []
     outcomes = {row.candidate_id: row for row in db.query(HiringOutcome).filter(HiringOutcome.candidate_id.in_(ids)).all()}
     result = []
-    for c in db.query(Candidate).filter(Candidate.candidate_id.in_(ids)).order_by(Candidate.name).all():
+    for c in visible_candidates(db, user).filter(Candidate.candidate_id.in_(ids)).order_by(Candidate.name).all():
         if is_test_candidate(c):
             continue
         outcome = outcomes.get(c.candidate_id)
@@ -63,7 +64,8 @@ def eligible_for_outcome(user: dict = Depends(require_hr), db: Session = Depends
 
 @router.get("/analytics")
 def hiring_analytics(user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    rows = [(outcome, candidate.target_jd_id) for outcome, candidate in db.query(HiringOutcome, Candidate).join(Candidate).all() if not is_test_candidate(candidate)]
+    rows = [(outcome, candidate.target_jd_id) for outcome, candidate in db.query(HiringOutcome, Candidate).join(Candidate).filter(
+        Candidate.candidate_id.in_(visible_candidates(db, user).with_entities(Candidate.candidate_id))).all() if not is_test_candidate(candidate)]
     rated = [o for o, _ in rows if o.performance_rating is not None]
     known_retention = [o for o, _ in rows if o.still_employed is not None]
     roles = {}
@@ -111,6 +113,7 @@ def outcome_history(user: dict = Depends(require_hr), db: Session = Depends(get_
         Candidate, HiringOutcome.candidate_id == Candidate.candidate_id
     ).outerjoin(
         JobDescription, Candidate.target_jd_id == JobDescription.jd_id
+    ).filter(Candidate.candidate_id.in_(visible_candidates(db, user).with_entities(Candidate.candidate_id))
     ).order_by(HiringOutcome.updated_at.desc()).all()
     results = []
     for outcome, candidate, job in rows:

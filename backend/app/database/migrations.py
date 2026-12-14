@@ -28,4 +28,25 @@ def run_additive_migrations(engine: Engine) -> list[str]:
             with engine.begin() as connection:
                 connection.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {column.name} {column_type}'))
             added.append(f"{table.name}.{column.name}")
+    added.extend(_relax_candidate_email_uniqueness(engine))
     return added
+
+
+def _relax_candidate_email_uniqueness(engine: Engine) -> list[str]:
+    """candidates.email was unique when a candidate could hold one application; one person can now apply many times."""
+    inspector = inspect(engine)
+    if not inspector.has_table("candidates"):
+        return []
+    changed = []
+    for index in inspector.get_indexes("candidates"):
+        if index.get("unique") and index.get("column_names") == ["email"]:
+            with engine.begin() as connection:
+                connection.execute(text(f'DROP INDEX {index["name"]}'))
+                connection.execute(text(f'CREATE INDEX {index["name"]} ON candidates (email)'))
+            changed.append(f"candidates.email: dropped unique index {index['name']}")
+    for constraint in inspector.get_unique_constraints("candidates"):
+        if constraint.get("column_names") == ["email"] and engine.dialect.name != "sqlite":
+            with engine.begin() as connection:
+                connection.execute(text(f'ALTER TABLE candidates DROP CONSTRAINT {constraint["name"]}'))
+            changed.append(f"candidates.email: dropped unique constraint {constraint['name']}")
+    return changed

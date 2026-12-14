@@ -71,8 +71,12 @@ def reviewer_headers(client):
 
 @pytest.fixture(scope="session")
 def software_job(client, hr_headers):
-    """A programming role created through the HR API, so assessments include a sandboxed coding challenge."""
-    response = client.post("/api/jobs/", headers=hr_headers, json={
+    """A programming role created through the HR API, so assessments include a sandboxed coding challenge.
+
+    The second reviewer is on its hiring team so two-reviewer sign-off can be exercised."""
+    members = client.get("/api/company/", headers=hr_headers).json()["members"]
+    reviewer_id = next(m["user_id"] for m in members if m["email"] == "reviewer@jasipa.ai")
+    response = client.post("/api/jobs/", headers=hr_headers, json={"team_user_ids": [reviewer_id],
         "title": "Backend Engineer", "department": "Engineering",
         "description": "Build Python services for billing.\nDesign SQL schemas for reporting.\nImplement algorithms for reconciliation.",
         "required_skills": ["Python", "SQL", "Algorithms"], "preferred_skills": ["Docker"], "min_experience": 3})

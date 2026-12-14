@@ -1,7 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.database.session import engine
+from app.database.session import SessionLocal, engine
+from app.services.tenancy import ensure_tenancy
 from app.database.migrations import run_additive_migrations
 from app.api.auth import router as auth_router
 from app.api.jobs import router as jobs_router
@@ -16,9 +17,13 @@ from app.api.candidate_portal import router as candidate_router
 from app.api.learning import router as learning_router
 from app.api.admin import router as admin_router
 from app.api.dashboard import router as dashboard_router
+from app.api.company import router as company_router
 
 # Create tables and add any columns introduced since the database was first created.
 run_additive_migrations(engine)
+# Default company workspace + demo HR users; assigns records that predate workspaces to it.
+with SessionLocal() as _db:
+    ensure_tenancy(_db)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -36,7 +41,7 @@ app.add_middleware(
 
 for router in (auth_router, jobs_router, candidates_router, assessments_router, pipeline_router,
                reviews_router, bias_router, audit_router, mcp_router, candidate_router,
-               learning_router, admin_router, dashboard_router):
+               learning_router, admin_router, dashboard_router, company_router):
     app.include_router(router, prefix=settings.API_V1_STR)
 
 

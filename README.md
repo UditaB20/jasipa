@@ -35,6 +35,16 @@ flowchart LR
 | Orchestration | LangGraph: dispatch → (screen, skills, culture in parallel) → panel coordinator → bias check. Nodes are pure; persistence happens sequentially in the fan-in. |
 | Governance | Panel can only route (`PROCEED_TO_HUMAN_REVIEW`, `HUMAN_REVIEW_REQUIRED`, `ADDITIONAL_INFORMATION_REQUIRED`). Escalated decisions require two different reviewers who agree. |
 
+## Company workspaces and application routing
+
+Each hiring company has its own workspace (`companies`), with members (`users`) in one of three roles: company admin, recruiter or reviewer. Anyone can create a workspace from the sign-in page ("I'm hiring"); admins add members on **Company & team**.
+
+* A job belongs to the company that created it and has an owner and a hiring team (`job_team_members`), set on the job's **Hiring team** tab.
+* A candidate signs in with a portal profile (`candidate_profiles`) and can apply to any number of open jobs across companies. Each application is its own record (a `candidates` row) holding a copy of the resume as submitted, so the evaluation, assessments, panel, bias check, decisions and audit trail stay per application.
+* An application is visible only inside the company that posted the job, and there only to the job's owner, its hiring team and company admins. Anything outside a user's scope answers 404. Two-reviewer sign-offs therefore always come from the same company.
+* Dashboard counts, bias statistics, hiring outcomes, agent telemetry and the audit log are computed per company. The audit hash chain is shared and still verified end to end; each entry records its company (hash version 3).
+* Existing databases are upgraded on start-up: jobs and candidates without a company move to the default workspace (JASIPA Labs), whose original HR accounts become its members and every job's hiring team, and portal accounts get a profile.
+
 ## Candidate Evaluation & Swarm Overview
 
 <p align="center">
@@ -74,8 +84,10 @@ Open http://localhost:5173. The seed script resets the database and imports 8 re
 
 | Account | Password | Use |
 | --- | --- | --- |
-| hr@jasipa.ai | admin123 | HR reviewer |
-| reviewer@jasipa.ai | reviewer123 | Second reviewer for two-reviewer decisions |
+| hr@jasipa.ai | admin123 | JASIPA Labs company admin (sees every application in the company; platform admin) |
+| recruiter@jasipa.ai | admin123 | JASIPA Labs recruiter (sees applications for jobs they own or are on the hiring team of) |
+| reviewer@jasipa.ai | reviewer123 | JASIPA Labs reviewer, second reviewer for two-reviewer decisions |
+| admin@northwind.example | northwind123 | Northwind Analytics admin, a second isolated company (with `--demo-accounts`) |
 | student@jasipa.ai | student123 | Empty candidate portal account (with `--demo-accounts`) |
 | candidate@jasipa.ai | candidate123 | Second empty candidate account (with `--demo-accounts`) |
 

@@ -8,6 +8,7 @@ from app.auth.security import require_hr
 from app.database.models import Assessment, JobDescription
 from app.database.session import get_db
 from app.schemas.assessment import AssessmentResponse
+from app.services.access import get_candidate, get_job, require_job_manager
 from app.services.audit_service import log_event
 from app.services.rubric_service import get_or_create_rubric
 
@@ -34,7 +35,7 @@ def _jd(db: Session, jd_id: str) -> JobDescription:
 @router.get("/questions/{jd_id}")
 def get_question_set(jd_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     """HR preview of the generated assessment, including answer keys and hidden tests."""
-    jd = _jd(db, jd_id)
+    jd = get_job(db, current_user, jd_id)
     rubric = get_or_create_rubric(db, jd)
     return _question_set_payload(get_or_create_question_set(db, jd, rubric), rubric)
 
@@ -42,7 +43,7 @@ def get_question_set(jd_id: str, current_user: dict = Depends(require_hr), db: S
 @router.post("/questions/{jd_id}/regenerate")
 def regenerate_question_set(jd_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     """Generates a fresh set for future applicants. Submitted assessments keep the questions they were given."""
-    jd = _jd(db, jd_id)
+    jd = require_job_manager(db, current_user, get_job(db, current_user, jd_id))
     rubric = get_or_create_rubric(db, jd)
     previous = get_or_create_question_set(db, jd, rubric)
     try:
@@ -67,5 +68,6 @@ def regenerate_question_set(jd_id: str, current_user: dict = Depends(require_hr)
 @router.get("/candidate/{candidate_id}", response_model=List[AssessmentResponse])
 def get_candidate_assessments(candidate_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     """Submitted answers with scores and execution results. HR only: the records contain answer keys."""
+    get_candidate(db, current_user, candidate_id)
     return (db.query(Assessment).filter(Assessment.candidate_id == candidate_id)
             .order_by(Assessment.completed_date.asc()).all())

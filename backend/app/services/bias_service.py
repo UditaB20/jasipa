@@ -31,8 +31,13 @@ def _is_test_record(name: str, email: str, cohort: Optional[str]) -> bool:
     return any(re.search(rf"(?:^|[\W_.-]){marker}(?:$|[\W_.-])", value) for marker in ("test", "demo", "mock", "e2e"))
 
 
-def _latest_panel_records(db: Session) -> Dict[str, Tuple[Optional[str], PanelDecision]]:
-    rows = db.query(Candidate, PanelDecision).join(PanelDecision, PanelDecision.candidate_id == Candidate.candidate_id).all()
+def _scoped(query, company_id: Optional[str]):
+    """Fairness statistics are computed per company: one workspace's decisions never enter another's comparison."""
+    return query.filter(Candidate.company_id == company_id) if company_id else query
+
+
+def _latest_panel_records(db: Session, company_id: Optional[str] = None) -> Dict[str, Tuple[Optional[str], PanelDecision]]:
+    rows = _scoped(db.query(Candidate, PanelDecision).join(PanelDecision, PanelDecision.candidate_id == Candidate.candidate_id), company_id).all()
     latest: Dict[str, Tuple[Optional[str], PanelDecision]] = {}
     for candidate, decision in rows:
         if _is_test_record(candidate.name or "", candidate.email or "", candidate.cohort_tag):
@@ -43,15 +48,15 @@ def _latest_panel_records(db: Session) -> Dict[str, Tuple[Optional[str], PanelDe
     return latest
 
 
-def ai_recommendation_analysis(db: Session) -> Dict[str, Any]:
-    records = [(cohort, decision.recommendation == "PROCEED_TO_HUMAN_REVIEW") for cohort, decision in _latest_panel_records(db).values()]
+def ai_recommendation_analysis(db: Session, company_id: Optional[str] = None) -> Dict[str, Any]:
+    records = [(cohort, decision.recommendation == "PROCEED_TO_HUMAN_REVIEW") for cohort, decision in _latest_panel_records(db, company_id).values()]
     return {"stage": "ai_recommendation",
             **compare_groups(records, "the panel recommended Proceed (latest panel run per candidate)")}
 
 
-def human_decision_analysis(db: Session) -> Dict[str, Any]:
-    rows = db.query(Candidate, HumanReview).join(HumanReview, HumanReview.candidate_id == Candidate.candidate_id).filter(
-        HumanReview.decision.in_(["APPROVE", "REJECT"])).all()
+def human_decision_analysis(db: Session, company_id: Optional[str] = None) -> Dict[str, Any]:
+    rows = _scoped(db.query(Candidate, HumanReview).join(HumanReview, HumanReview.candidate_id == Candidate.candidate_id).filter(
+        HumanReview.decision.in_(["APPROVE", "REJECT"])), company_id).all()
     latest: Dict[str, Tuple[Optional[str], HumanReview]] = {}
     for candidate, review in rows:
         if review.is_final is False or _is_test_record(candidate.name or "", candidate.email or "", candidate.cohort_tag):
@@ -63,11 +68,11 @@ def human_decision_analysis(db: Session) -> Dict[str, Any]:
     return {"stage": "human_decision", **compare_groups(records, "the final human decision was Approve (latest final decision per candidate)")}
 
 
-def calculate_cohort_analytics(db: Session) -> Dict[str, Any]:
+def calculate_cohort_analytics(db: Session, company_id: Optional[str] = None) -> Dict[str, Any]:
     """Pool-level view for the bias monitor page."""
-    ai = ai_recommendation_analysis(db)
-    human = human_decision_analysis(db)
-    checks = db.query(BiasCheck.flag_status).all()
+    ai = ai_recommendation_analysis(db, company_id)
+    human = human_decision_analysis(db, company_id)
+    checks = _scoped(db.query(BiasCheck.flag_status).join(Candidate, Candidate.candidate_id == BiasCheck.candidate_id), company_id).all()
     by_status: Dict[str, int] = {}
     for (status,) in checks:
         by_status[status] = by_status.get(status, 0) + 1
@@ -122,9 +127,9 @@ def check_selection_rate(analysis: Dict[str, Any], cohort: Optional[str], check_
             "compared_candidates": analysis["with_cohort"], "missing_cohort": analysis["missing_cohort"]}
 
 
-def check_outcome_based_fairness(db: Session, candidate: Optional[Candidate]) -> Dict[str, Any]:
-    rows = db.query(Candidate, HiringOutcome).join(HiringOutcome, HiringOutcome.candidate_id == Candidate.candidate_id).filter(
-        HiringOutcome.performance_rating.isnot(None)).all()
+def check_outcome_based_fairness(db: Session, candidate: Optional[Candidate], company_id: Optional[str] = None) -> Dict[str, Any]:
+    rows = _scoped(db.query(Candidate, HiringOutcome).join(HiringOutcome, HiringOutcome.candidate_id == Candidate.candidate_id).filter(
+        HiringOutcome.performance_rating.isnot(None)), company_id).all()
     records = [(c.cohort_tag, float(o.performance_rating) >= 3.5) for c, o in rows
                if not _is_test_record(c.name or "", c.email or "", c.cohort_tag)]
     analysis = compare_groups(records, "manager-reported performance rating of at least 3.5/5")
@@ -133,10 +138,10 @@ def check_outcome_based_fairness(db: Session, candidate: Optional[Candidate]) ->
     return result
 
 
-def check_threshold_bias(db: Session) -> Dict[str, Any]:
+def check_threshold_bias(db: Session, company_id: Optional[str] = None) -> Dict[str, Any]:
     proceed_scores: Dict[str, List[float]] = {}
     totals: Dict[str, int] = {}
-    for cohort, decision in _latest_panel_records(db).values():
+    for cohort, decision in _latest_panel_records(db, company_id).values():
         if is_missing_cohort(cohort):
             continue
         totals[cohort] = totals.get(cohort, 0) + 1
@@ -183,14 +188,15 @@ def comprehensive_bias_check(db: Session, candidate_id: str, decision_id: str) -
     candidate = db.query(Candidate).filter(Candidate.candidate_id == candidate_id).first()
     decision = db.query(PanelDecision).filter(PanelDecision.decision_id == decision_id).first()
     cohort = candidate.cohort_tag if candidate else None
-    ai = ai_recommendation_analysis(db)
-    human = human_decision_analysis(db)
+    company_id = candidate.company_id if candidate else None
+    ai = ai_recommendation_analysis(db, company_id)
+    human = human_decision_analysis(db, company_id)
     checks = [
         check_decision_language(db, decision),
         check_selection_rate(ai, cohort, "selection_rate_ai_recommendation", "AI recommendations"),
         check_selection_rate(human, cohort, "selection_rate_human_decision", "Final human decisions"),
-        check_outcome_based_fairness(db, candidate),
-        check_threshold_bias(db),
+        check_outcome_based_fairness(db, candidate, company_id),
+        check_threshold_bias(db, company_id),
     ]
     overall = max((c["flag_status"] for c in checks), key=lambda s: SEVERITY.get(s, 0))
     supported = [c for c in checks if c["flag_status"] == STATUS_SUPPORTED]
