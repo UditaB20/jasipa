@@ -49,7 +49,14 @@ const post = (endpoint, body) => request(endpoint, { method: "POST", body });
 // Auth
 export const login = (email, password) => post("/auth/login", { email, password });
 export const register = (data) => post("/auth/register", data);
+export const registerCompany = (data) => post("/auth/register-company", data);
 export const getMe = () => request("/auth/me");
+
+// HR: company workspace
+export const getCompany = () => request("/company/");
+export const updateCompany = (data) => request("/company/", { method: "PATCH", body: data });
+export const addCompanyMember = (data) => post("/company/members", data);
+export const updateCompanyMember = (id, data) => request(`/company/members/${id}`, { method: "PATCH", body: data });
 
 // HR: dashboard, jobs, rubrics, questions
 export const getDashboard = () => request("/dashboard/summary");
@@ -58,6 +65,9 @@ export const createJob = (data) => post("/jobs/", data);
 export const getJobRubric = (id) => request(`/jobs/${id}/rubric`);
 export const getRubricVersions = (id) => request(`/jobs/${id}/rubrics`);
 export const updateJobRubric = (id, data) => request(`/jobs/${id}/rubric`, { method: "PUT", body: data });
+export const getJobTeam = (id) => request(`/jobs/${id}/team`);
+export const updateJobTeam = (id, data) => request(`/jobs/${id}/team`, { method: "PUT", body: data });
+export const updateJobStatus = (id, status) => request(`/jobs/${id}/status`, { method: "PATCH", body: { status } });
 export const getQuestionSet = (jdId) => request(`/assessments/questions/${jdId}`);
 export const regenerateQuestionSet = (jdId) => post(`/assessments/questions/${jdId}/regenerate`);
 
@@ -105,8 +115,10 @@ export const downloadMyResume = () => request("/candidate/resume");
 export const getCandidateApplications = () => request("/candidate/applications");
 export const getCandidateJobs = () => request("/candidate/jobs");
 export const applyCandidateJob = (jd_id) => post("/candidate/apply", { jd_id });
-export const getCandidateAssessments = () => request("/candidate/assessments");
-export const runSampleTests = (question_id, code) => post("/candidate/assessments/run-code", { question_id, code });
-export const submitCandidateTechnical = (answers) => post("/candidate/submit-technical", { answers });
-export const submitCandidateBehavioral = (answers) => post("/candidate/submit-behavioral", { answers });
-export const getCandidateTimeline = () => request("/candidate/timeline");
+// Candidates can hold several applications; appId selects one (the most recent active one when omitted).
+const appQuery = (appId) => (appId ? `?application_id=${encodeURIComponent(appId)}` : "");
+export const getCandidateAssessments = (appId) => request(`/candidate/assessments${appQuery(appId)}`);
+export const runSampleTests = (question_id, code, appId) => post(`/candidate/assessments/run-code${appQuery(appId)}`, { question_id, code });
+export const submitCandidateTechnical = (answers, appId) => post(`/candidate/submit-technical${appQuery(appId)}`, { answers });
+export const submitCandidateBehavioral = (answers, appId) => post(`/candidate/submit-behavioral${appQuery(appId)}`, { answers });
+export const getCandidateTimeline = (appId) => request(`/candidate/timeline${appQuery(appId)}`);

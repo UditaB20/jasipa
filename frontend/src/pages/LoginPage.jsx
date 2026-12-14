@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { login, register } from "../services/api";
+import { login, register, registerCompany } from "../services/api";
 import { Alert, Field, Spinner } from "../components/ui";
 
 const DEMO_ACCOUNTS = [
-  { label: "HR lead", email: "hr@jasipa.ai", password: "admin123" },
-  { label: "Second reviewer", email: "reviewer@jasipa.ai", password: "reviewer123" },
+  { label: "HR lead · JASIPA Labs", email: "hr@jasipa.ai", password: "admin123" },
+  { label: "Second reviewer · JASIPA Labs", email: "reviewer@jasipa.ai", password: "reviewer123" },
+  { label: "Recruiter · JASIPA Labs", email: "recruiter@jasipa.ai", password: "admin123" },
+  { label: "Admin · Northwind Analytics", email: "admin@northwind.example", password: "northwind123" },
   { label: "Candidate (demo login)", email: "student@jasipa.ai", password: "student123" },
   { label: "Second candidate (demo)", email: "candidate@jasipa.ai", password: "candidate123" },
 ];
 
 export default function LoginPage({ onLogin, sessionExpired }) {
   const [mode, setMode] = useState("signin");
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", company_name: "" });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
@@ -20,13 +22,15 @@ export default function LoginPage({ onLogin, sessionExpired }) {
   const submit = async (e) => {
     e.preventDefault();
     setError(null);
-    if (mode === "register" && form.password.length < 8) {
+    if (mode !== "signin" && form.password.length < 8) {
       setError("Use a password with at least 8 characters.");
       return;
     }
     setBusy(true);
     try {
-      const session = mode === "signin" ? await login(form.email, form.password) : await register(form);
+      const { company_name, ...person } = form;
+      const session = mode === "signin" ? await login(form.email, form.password)
+        : mode === "company" ? await registerCompany({ ...person, company_name }) : await register(person);
       onLogin(session);
     } catch (err) {
       setError(err.message);
@@ -47,7 +51,7 @@ export default function LoginPage({ onLogin, sessionExpired }) {
         </div>
         <div className="card auth-card">
           <div className="segmented" role="tablist" aria-label="Account">
-            {[["signin", "Sign in"], ["register", "Create candidate account"]].map(([id, label]) => (
+            {[["signin", "Sign in"], ["register", "I'm a candidate"], ["company", "I'm hiring"]].map(([id, label]) => (
               <button key={id} type="button" role="tab" aria-selected={mode === id} className={mode === id ? "active" : ""}
                 onClick={() => { setMode(id); setError(null); }}>{label}</button>
             ))}
@@ -55,7 +59,12 @@ export default function LoginPage({ onLogin, sessionExpired }) {
           {sessionExpired && !error && <div className="mb-16"><Alert tone="warning">Your session expired. Sign in again to continue.</Alert></div>}
           {error && <div className="mb-16"><Alert tone="danger">{error}</Alert></div>}
           <form onSubmit={submit} className="stack" noValidate={false}>
-            {mode === "register" && (
+            {mode === "company" && (
+              <Field label="Company name" hint="Creates a private workspace. You become its admin and can invite your team.">
+                <input className="input" value={form.company_name} onChange={set("company_name")} required minLength={2} autoComplete="organization" />
+              </Field>
+            )}
+            {mode !== "signin" && (
               <Field label="Full name">
                 <input className="input" value={form.name} onChange={set("name")} required minLength={2} autoComplete="name" />
               </Field>
@@ -63,13 +72,13 @@ export default function LoginPage({ onLogin, sessionExpired }) {
             <Field label="Email">
               <input className="input" type="email" value={form.email} onChange={set("email")} required autoComplete="email" />
             </Field>
-            <Field label="Password" hint={mode === "register" ? "At least 8 characters." : undefined}>
+            <Field label="Password" hint={mode !== "signin" ? "At least 8 characters." : undefined}>
               <input className="input" type="password" value={form.password} onChange={set("password")} required
                 autoComplete={mode === "signin" ? "current-password" : "new-password"} />
             </Field>
             <button className="btn btn-primary btn-block" type="submit" disabled={busy} style={{ height: 38 }}>
               {busy ? <Spinner /> : null}
-              {mode === "signin" ? "Sign in" : "Create account"}
+              {mode === "signin" ? "Sign in" : mode === "company" ? "Create company workspace" : "Create account"}
               {!busy && <ArrowRight size={15} />}
             </button>
           </form>

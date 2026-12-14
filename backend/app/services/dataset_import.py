@@ -98,8 +98,12 @@ def category_job(db: Session, category: str) -> JobDescription:
     jd = db.query(JobDescription).filter(JobDescription.jd_id == jd_id).first()
     if jd:
         return jd
+    from app.services.tenancy import assign_job, company_admin, default_company
     jd = JobDescription(jd_id=jd_id, rubric_version="1.0", **spec)
     db.add(jd)
+    company = default_company(db)
+    if company is not None:  # Dataset jobs belong to the default workspace, staffed by its whole team.
+        assign_job(db, jd, company, company_admin(db, company.company_id), whole_company_team=True)
     db.commit()
     db.refresh(jd)
     rubric = get_or_create_rubric(db, jd)
@@ -155,7 +159,7 @@ def import_resumes(db: Session, csv_path: str, categories: List[str], per_catego
             source="dataset_import", external_id=external_id, dataset_category=category, cohort_tag=None,
             resume_text=text, resume_hash=text_hash(text), resume_profile={**meta["profile"], "format": "dataset_html"},
             skills_extracted=meta["skills"], experience_years=meta["experience_years"], education=meta["education"],
-            target_jd_id=jd.jd_id, current_stage="APPLIED")
+            target_jd_id=jd.jd_id, current_stage="APPLIED", company_id=jd.company_id)
         db.add(cand)
         db.commit()
         log_event(db, stage="APPLIED", event=f"Imported from {DATASET_NAME}", agent=actor, candidate_id=cand.candidate_id,

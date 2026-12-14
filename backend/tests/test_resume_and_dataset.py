@@ -101,7 +101,8 @@ def test_upload_errors_return_clear_messages(client, hr_headers):
 def test_candidate_uploads_downloads_and_applies(client, new_candidate, software_job):
     """Feature: Candidate portal – resume upload, original download, apply
     Input: new portal account; apply without resume; upload PDF; download it; apply; apply again to another job
-    Expected: 422 before upload; download returns identical bytes; application screened; second application 409"""
+    Expected: 422 before upload; download returns identical bytes; application screened; a second job can be applied to
+    (separate application); applying to the same job twice is 409"""
     headers, _ = new_candidate("Robin Candidate")
     assert client.get("/api/candidate/resume", headers=headers).status_code == 404
     blocked = client.post("/api/candidate/apply", json={"jd_id": software_job["jd_id"]}, headers=headers)
@@ -113,7 +114,11 @@ def test_candidate_uploads_downloads_and_applies(client, new_candidate, software
     assert download.status_code == 200 and download.content == pdf
     applied = client.post("/api/candidate/apply", json={"jd_id": software_job["jd_id"]}, headers=headers)
     assert applied.status_code == 200 and applied.json()["current_stage"] == "RESUME_SCREENED"
-    assert client.post("/api/candidate/apply", json={"jd_id": "JD-KAG-HR"}, headers=headers).status_code == 409
+    second = client.post("/api/candidate/apply", json={"jd_id": "JD-KAG-HR"}, headers=headers)
+    assert second.status_code == 200 and second.json()["application_id"] != applied.json()["application_id"]
+    assert client.post("/api/candidate/apply", json={"jd_id": software_job["jd_id"]}, headers=headers).status_code == 409
+    apps = client.get("/api/candidate/applications", headers=headers).json()
+    assert sorted(a["jd_id"] for a in apps) == sorted([software_job["jd_id"], "JD-KAG-HR"])
 
 
 def test_kaggle_html_is_converted_with_sections():

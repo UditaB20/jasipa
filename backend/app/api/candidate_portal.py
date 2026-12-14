@@ -10,7 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import require_candidate
 from app.config import settings
-from app.database.models import Assessment, Candidate, JobDescription
+from sqlalchemy import or_
+
+from app.database.models import Assessment, Candidate, CandidateProfile, Company, JobDescription
+from app.services.resume_parser import ordered_sections
+from app.services.tenancy import copy_resume
 from app.database.session import get_db
 from app.schemas.assessment import AnswerItem
 from app.services.assessment_service import find_question, question_set_for_candidate, sanitize_questions_for_candidate, submit_assessment
@@ -46,23 +50,74 @@ class CandidateProfileUpdateRequest(BaseModel):
     phone: Optional[str] = Field(None, max_length=40)
 
 
-def _me(db: Session, auth_user: dict) -> Candidate:
-    cand = db.query(Candidate).filter(Candidate.candidate_id == auth_user["candidate_id"]).first()
-    if not cand:
+ACTIVE_STAGES = ("APPLIED", "RESUME_SCREENED", "TECHNICAL_ASSESSED", "BEHAVIORAL_ASSESSED")
+
+
+def _me(db: Session, auth_user: dict) -> CandidateProfile:
+    """The signed-in person. Older sessions carry only candidate_id; their profile is found through it."""
+    profile = None
+    if auth_user.get("profile_id"):
+        profile = db.query(CandidateProfile).filter(CandidateProfile.profile_id == auth_user["profile_id"]).first()
+    elif auth_user.get("candidate_id"):
+        cand = db.query(Candidate).filter(Candidate.candidate_id == auth_user["candidate_id"]).first()
+        if cand and cand.profile_id:
+            profile = db.query(CandidateProfile).filter(CandidateProfile.profile_id == cand.profile_id).first()
+    if not profile:
         raise HTTPException(status_code=404, detail="Candidate profile not found")
-    return cand
+    return profile
 
 
-def _profile(cand: Candidate) -> dict:
+def _rows(db: Session, profile: CandidateProfile):
+    return db.query(Candidate).filter(Candidate.profile_id == profile.profile_id)
+
+
+def _applications(db: Session, profile: CandidateProfile) -> List[Candidate]:
+    return _rows(db, profile).filter(Candidate.target_jd_id.isnot(None)).order_by(Candidate.updated_at.desc()).all()
+
+
+def _application(db: Session, profile: CandidateProfile, application_id: Optional[str] = None,
+                 required: bool = True) -> Optional[Candidate]:
+    """One of the person's applications: the one named, else the most recently active one."""
+    apps = _applications(db, profile)
+    if application_id:
+        app = next((a for a in apps if a.candidate_id == application_id), None)
+        if not app:
+            raise HTTPException(status_code=404, detail="Application not found")
+        return app
+    app = next((a for a in apps if a.current_stage not in ("DECIDED",)), None) or (apps[0] if apps else None)
+    if not app and required:
+        raise HTTPException(status_code=400, detail="Apply to a job before taking assessments.")
+    return app
+
+
+def _job_summary(db: Session, jd_id: Optional[str]) -> dict:
+    jd = db.query(JobDescription).filter(JobDescription.jd_id == jd_id).first() if jd_id else None
+    company = db.query(Company).filter(Company.company_id == jd.company_id).first() if jd and jd.company_id else None
+    return {"job_title": jd.title if jd else "Unknown role", "department": jd.department if jd else None,
+            "company_id": company.company_id if company else None, "company_name": company.name if company else None}
+
+
+def _application_dict(db: Session, app: Candidate) -> dict:
+    return {"application_id": app.candidate_id, "candidate_id": app.candidate_id, "jd_id": app.target_jd_id,
+            **_job_summary(db, app.target_jd_id), "current_stage": app.current_stage,
+            "applied_date": app.created_at.isoformat() if app.created_at else None,
+            "updated_at": app.updated_at.isoformat() if app.updated_at else None}
+
+
+def _profile(db: Session, profile: CandidateProfile) -> dict:
+    latest = _application(db, profile, required=False)
     return {
-        "candidate_id": cand.candidate_id, "name": cand.name, "email": cand.email, "phone": cand.phone,
-        "education": cand.education, "experience_years": cand.experience_years,
-        "skills_extracted": cand.skills_extracted or [], "resume_profile": cand.resume_profile or {},
-        "resume_filename": cand.resume_original_filename, "has_resume": bool(cand.resume_text),
-        "has_original_file": resume_file_path(cand) is not None,
-        "resume_sections": cand.resume_sections, "resume_text": cand.resume_text,
-        "target_jd_id": cand.target_jd_id, "current_stage": cand.current_stage,
-        "created_at": cand.created_at.isoformat() if cand.created_at else None,
+        "profile_id": profile.profile_id,
+        "candidate_id": latest.candidate_id if latest else None, "name": profile.name, "email": profile.email,
+        "phone": profile.phone, "education": profile.education, "experience_years": profile.experience_years,
+        "skills_extracted": profile.skills_extracted or [], "resume_profile": profile.resume_profile or {},
+        "resume_filename": profile.resume_original_filename, "has_resume": bool(profile.resume_text),
+        "has_original_file": resume_file_path(profile) is not None,
+        "resume_sections": ordered_sections(profile.resume_text or ""), "resume_text": profile.resume_text,
+        "target_jd_id": latest.target_jd_id if latest else None,
+        "current_stage": latest.current_stage if latest else "REGISTERED",
+        "applications": [_application_dict(db, a) for a in _applications(db, profile)],
+        "created_at": profile.created_at.isoformat() if profile.created_at else None,
     }
 
 
@@ -75,104 +130,135 @@ def _target_jd(db: Session, cand: Candidate) -> JobDescription:
 
 @router.get("/me")
 def get_my_profile(auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    return _profile(_me(db, auth_user))
+    return _profile(db, _me(db, auth_user))
 
 
 @router.put("/profile")
 def update_my_profile(payload: CandidateProfileUpdateRequest, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
     """Contact details only. Skills, education and experience come from the uploaded resume so they match the evidence screened."""
-    cand = _me(db, auth_user)
+    profile = _me(db, auth_user)
     if payload.name is not None:
         name = " ".join(payload.name.split())
         if len(name) < 2:
             raise HTTPException(status_code=422, detail="Name must have at least 2 characters.")
-        cand.name = name
+        profile.name = name
     if payload.phone is not None:
-        cand.phone = payload.phone.strip() or None
+        profile.phone = payload.phone.strip() or None
+    # Contact details are kept current on every application so recruiters can reach the person.
+    for row in _rows(db, profile).all():
+        row.name, row.phone = profile.name, profile.phone
     db.commit()
-    return _profile(cand)
+    return _profile(db, profile)
 
 
 @router.post("/upload-resume")
 async def upload_my_resume(file: UploadFile = File(...), auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    cand = _me(db, auth_user)
-    if cand.current_stage in LOCKED_STAGES:
-        raise HTTPException(status_code=409, detail="Your application is already under panel review, so your resume can no longer be changed. Contact the recruiter if something is wrong.")
+    """Replaces the person's resume. Applications that have not reached the panel get the new copy and are re-screened;
+    applications already under panel review keep the resume they were evaluated on."""
+    profile = _me(db, auth_user)
     data = await file.read(settings.MAX_RESUME_BYTES + 1)
     try:
-        parsed = ingest_resume(db, cand, file.filename or "", data)
+        parsed = ingest_resume(db, profile, file.filename or "", data)
     except ResumeFileError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     db.commit()
-    log_event(db, stage=cand.current_stage, event="Candidate uploaded a resume", agent="ResumeParserService",
-              candidate_id=cand.candidate_id, input_reference={"format": parsed["format"], "size_bytes": len(data)},
-              output={"parse_status": parsed["status"], "confidence": parsed["confidence"],
-                      "skills_found": len(parsed["profile"].get("skills", []))})
-    # An active application is re-screened so the panel always sees the current resume.
-    if cand.target_jd_id and cand.current_stage in ("APPLIED", "RESUME_SCREENED", "TECHNICAL_ASSESSED", "BEHAVIORAL_ASSESSED"):
-        screen_candidate(db, cand, actor="candidate")
-    return {"profile": _profile(cand), "parse_status": parsed["status"]}
+    updated, locked = [], 0
+    for row in _rows(db, profile).all():
+        if row.target_jd_id and row.current_stage in LOCKED_STAGES:
+            locked += 1
+            continue
+        if row.target_jd_id and row.current_stage not in ACTIVE_STAGES + ("MANUAL_REVIEW_REQUIRED",):
+            continue  # decided or otherwise closed
+        copy_resume(db, profile, row)
+        if parsed["status"] == "MANUAL_REVIEW_REQUIRED" and row.current_stage in (None, "REGISTERED", "APPLIED"):
+            row.current_stage = "MANUAL_REVIEW_REQUIRED"
+        elif parsed["status"] != "MANUAL_REVIEW_REQUIRED" and row.current_stage == "MANUAL_REVIEW_REQUIRED":
+            row.current_stage = "APPLIED" if row.target_jd_id else "REGISTERED"
+        updated.append(row)
+    profile.current_stage = "MANUAL_REVIEW_REQUIRED" if parsed["status"] == "MANUAL_REVIEW_REQUIRED" else "REGISTERED"
+    db.commit()
+    for row in updated:
+        log_event(db, stage=row.current_stage, event="Candidate uploaded a resume", agent="ResumeParserService",
+                  candidate_id=row.candidate_id, input_reference={"format": parsed["format"], "size_bytes": len(data)},
+                  output={"parse_status": parsed["status"], "confidence": parsed["confidence"],
+                          "skills_found": len(parsed["profile"].get("skills", []))})
+        # An active application is re-screened so the panel always sees the current resume.
+        if row.target_jd_id and row.current_stage in ACTIVE_STAGES:
+            screen_candidate(db, row, actor="candidate")
+    return {"profile": _profile(db, profile), "parse_status": parsed["status"], "locked_applications": locked}
 
 
 @router.get("/resume")
 def download_my_resume(auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
     """The original file the candidate uploaded, exactly as received."""
-    cand = _me(db, auth_user)
-    path = resume_file_path(cand)
+    profile = _me(db, auth_user)
+    path = resume_file_path(profile)
     if not path:
         raise HTTPException(status_code=404, detail="No uploaded resume file is stored for your profile.")
     media = "application/pdf" if path.endswith(".pdf") else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    return FileResponse(path, media_type=media, filename=cand.resume_original_filename or f"resume.{path.rsplit('.', 1)[-1]}")
+    return FileResponse(path, media_type=media, filename=profile.resume_original_filename or f"resume.{path.rsplit('.', 1)[-1]}")
 
 
 @router.get("/applications")
 def get_my_applications(auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    cand = _me(db, auth_user)
-    if not cand.target_jd_id:
-        return []
-    jd = db.query(JobDescription).filter(JobDescription.jd_id == cand.target_jd_id).first()
-    return [{"candidate_id": cand.candidate_id, "jd_id": cand.target_jd_id, "job_title": jd.title if jd else "Unknown role",
-             "department": jd.department if jd else None, "current_stage": cand.current_stage,
-             "applied_date": cand.created_at.isoformat() if cand.created_at else None}]
+    return [_application_dict(db, a) for a in _applications(db, _me(db, auth_user))]
 
 
 @router.get("/jobs")
 def get_open_jobs(auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    jobs = db.query(JobDescription).order_by(JobDescription.created_at.desc()).all()
+    """Open roles from every company, with whether the candidate already applied."""
+    applied = {a.target_jd_id: a.candidate_id for a in _applications(db, _me(db, auth_user))}
+    companies = {c.company_id: c.name for c in db.query(Company).all()}
+    jobs = (db.query(JobDescription).filter(or_(JobDescription.status.is_(None), JobDescription.status == "OPEN"))
+            .order_by(JobDescription.created_at.desc()).all())
     return [{"jd_id": j.jd_id, "title": j.title, "department": j.department, "description": j.description,
              "required_skills": j.required_skills or [], "preferred_skills": j.preferred_skills or [],
-             "min_experience": j.min_experience, "education_requirement": j.education_requirement} for j in jobs]
+             "min_experience": j.min_experience, "education_requirement": j.education_requirement,
+             "company_id": j.company_id, "company_name": companies.get(j.company_id),
+             "applied": j.jd_id in applied, "application_id": applied.get(j.jd_id)} for j in jobs]
 
 
 @router.post("/apply")
 def apply_to_job(payload: CandidateApplyRequest, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    cand = _me(db, auth_user)
+    """Creates an application owned by the job's company. Only that company's hiring team for the job can see it."""
+    profile = _me(db, auth_user)
     jd = db.query(JobDescription).filter(JobDescription.jd_id == payload.jd_id).first()
-    if not jd:
+    if not jd or not jd.company_id:
         raise HTTPException(status_code=404, detail="Job not found")
-    if cand.target_jd_id and cand.current_stage not in ("REGISTERED", "APPLIED", "MANUAL_REVIEW_REQUIRED"):
-        raise HTTPException(status_code=409, detail="You already have an application in progress. Contact the recruiter to change roles.")
-    if not cand.resume_text or len(cand.resume_text.strip()) < 50:
+    if (jd.status or "OPEN") != "OPEN":
+        raise HTTPException(status_code=409, detail="This job is no longer accepting applications.")
+    if any(a.target_jd_id == jd.jd_id for a in _applications(db, profile)):
+        raise HTTPException(status_code=409, detail="You have already applied to this job.")
+    if not profile.resume_text or len(profile.resume_text.strip()) < 50:
         raise HTTPException(status_code=422, detail="Upload your resume (PDF or DOCX) before applying.")
 
+    # The registration placeholder becomes the first application; later applications get their own record.
+    cand = _rows(db, profile).filter(Candidate.target_jd_id.is_(None)).first()
+    if cand is None:
+        cand = Candidate(name=profile.name, email=profile.email, phone=profile.phone, profile_id=profile.profile_id,
+                         source="candidate_portal", skills_extracted=[], resume_profile={})
+        db.add(cand)
     cand.target_jd_id = jd.jd_id
-    if cand.current_stage in (None, "REGISTERED", "MANUAL_REVIEW_REQUIRED"):
-        cand.current_stage = "APPLIED"
+    cand.company_id = jd.company_id
+    copy_resume(db, profile, cand)
+    cand.current_stage = "MANUAL_REVIEW_REQUIRED" if profile.current_stage == "MANUAL_REVIEW_REQUIRED" else "APPLIED"
     db.commit()
     log_event(db, stage="APPLIED", event=f"Candidate applied for {jd.title}", agent="CandidatePortal",
               candidate_id=cand.candidate_id, input_reference={"jd_id": jd.jd_id})
-    screen_candidate(db, cand, jd, actor="candidate")
+    if cand.current_stage == "APPLIED":
+        screen_candidate(db, cand, jd, actor="candidate")
     # Generate (or load) the role's question set now and pin it to this applicant.
     cand.assigned_question_set_id = None
     question_set_for_candidate(db, cand, jd)
-    return {"status": "success", "message": f"Application submitted for {jd.title}.", "current_stage": cand.current_stage}
+    return {"status": "success", "message": f"Application submitted for {jd.title}.", "current_stage": cand.current_stage,
+            "application_id": cand.candidate_id, "candidate_id": cand.candidate_id}
 
 
 @router.get("/assessments")
-def get_my_assessments(auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    cand = _me(db, auth_user)
-    if not cand.target_jd_id:
-        return {"candidate_id": cand.candidate_id, "jd_id": None, "job_title": None, "available": False,
+def get_my_assessments(application_id: Optional[str] = None, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    cand = _application(db, _me(db, auth_user), application_id, required=False)
+    if not cand:
+        return {"candidate_id": None, "jd_id": None, "job_title": None, "available": False,
                 "technical": {"completed": False, "questions": []}, "behavioral": {"completed": False, "questions": []}}
     jd = _target_jd(db, cand)
     question_set = question_set_for_candidate(db, cand, jd)
@@ -189,9 +275,10 @@ def get_my_assessments(auth_user: dict = Depends(require_candidate), db: Session
 
 
 @router.post("/assessments/run-code")
-def run_sample_tests(payload: RunCodeRequest, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+def run_sample_tests(payload: RunCodeRequest, application_id: Optional[str] = None,
+                     auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
     """Runs the candidate's draft against the visible example tests only. Not scored or stored."""
-    cand = _me(db, auth_user)
+    cand = _application(db, _me(db, auth_user), application_id)
     jd = _target_jd(db, cand)
     question = find_question(question_set_for_candidate(db, cand, jd).technical_questions, payload.question_id)
     if not question or question.get("type") != "coding":
@@ -207,8 +294,8 @@ def run_sample_tests(payload: RunCodeRequest, auth_user: dict = Depends(require_
     return {**candidate_view(result, visible), "runs_remaining": remaining}
 
 
-def _submit(test_type: str, payload: CandidateSubmitAssessment, auth_user: dict, db: Session):
-    cand = _me(db, auth_user)
+def _submit(test_type: str, payload: CandidateSubmitAssessment, auth_user: dict, db: Session, application_id: Optional[str] = None):
+    cand = _application(db, _me(db, auth_user), application_id)
     jd = _target_jd(db, cand)
     exists = db.query(Assessment).filter(Assessment.candidate_id == cand.candidate_id, Assessment.jd_id == jd.jd_id,
                                          Assessment.test_type == test_type).first()
@@ -222,13 +309,15 @@ def _submit(test_type: str, payload: CandidateSubmitAssessment, auth_user: dict,
 
 
 @router.post("/submit-technical")
-def submit_my_technical_assessment(payload: CandidateSubmitAssessment, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    return _submit("TECHNICAL", payload, auth_user, db)
+def submit_my_technical_assessment(payload: CandidateSubmitAssessment, application_id: Optional[str] = None,
+                                   auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    return _submit("TECHNICAL", payload, auth_user, db, application_id)
 
 
 @router.post("/submit-behavioral")
-def submit_my_behavioral_assessment(payload: CandidateSubmitAssessment, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    return _submit("BEHAVIORAL", payload, auth_user, db)
+def submit_my_behavioral_assessment(payload: CandidateSubmitAssessment, application_id: Optional[str] = None,
+                                    auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    return _submit("BEHAVIORAL", payload, auth_user, db, application_id)
 
 
 TIMELINE = [
@@ -245,11 +334,15 @@ STAGE_TO_STEP = {"REGISTERED": -1, "APPLIED": 0, "MANUAL_REVIEW_REQUIRED": 0, "R
 
 
 @router.get("/timeline")
-def get_my_timeline(auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
-    cand = _me(db, auth_user)
+def get_my_timeline(application_id: Optional[str] = None, auth_user: dict = Depends(require_candidate), db: Session = Depends(get_db)):
+    cand = _application(db, _me(db, auth_user), application_id, required=False)
+    if not cand:
+        return {"candidate_id": None, "current_stage": "REGISTERED", "info_requested": False,
+                "timeline": [{"stage": stage, "label": label, "status": "UPCOMING"} for stage, label in TIMELINE]}
     current = STAGE_TO_STEP.get(cand.current_stage, 0)
     items = [{"stage": stage, "label": label,
               "status": "COMPLETED" if i < current or (i == current and stage == "DECIDED") else "CURRENT" if i == current else "UPCOMING"}
              for i, (stage, label) in enumerate(TIMELINE)]
-    return {"candidate_id": cand.candidate_id, "current_stage": cand.current_stage, "timeline": items,
+    return {"candidate_id": cand.candidate_id, "application_id": cand.candidate_id, "jd_id": cand.target_jd_id,
+            **_job_summary(db, cand.target_jd_id), "current_stage": cand.current_stage, "timeline": items,
             "info_requested": cand.current_stage == "INFO_REQUESTED"}

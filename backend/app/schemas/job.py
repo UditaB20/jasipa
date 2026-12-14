@@ -38,7 +38,8 @@ class JobDescriptionBase(BaseModel):
             return 0
 
 class JobDescriptionCreate(JobDescriptionBase):
-    pass
+    # Hiring team besides the creator (who becomes the owner). Members must belong to the same company.
+    team_user_ids: List[str] = Field(default_factory=list, max_length=50)
 
 class JobDescriptionUpdate(BaseModel):
     title: Optional[str] = None
@@ -64,6 +65,9 @@ class JobDescriptionUpdate(BaseModel):
 class JobDescriptionResponse(JobDescriptionBase):
     jd_id: str
     rubric_version: str
+    company_id: Optional[str] = None
+    owner_user_id: Optional[str] = None
+    status: Optional[str] = "OPEN"
     created_at: datetime
 
     class Config:

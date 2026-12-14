@@ -17,6 +17,7 @@ from app.database.models import BiasCheck, Candidate, HumanReview, PanelDecision
 from app.database.session import get_db
 from app.mcp.tools import ATSTools
 from app.schemas.review import HumanReviewCreate
+from app.services.access import get_candidate
 from app.services.audit_service import log_event
 
 router = APIRouter(prefix="/reviews", tags=["Human Decisions"])
@@ -61,17 +62,14 @@ def decision_status(db: Session, cand: Candidate) -> Dict[str, Any]:
 
 @router.get("/candidate/{candidate_id}")
 def get_decision_status(candidate_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    cand = db.query(Candidate).filter(Candidate.candidate_id == candidate_id).first()
-    if not cand:
-        raise HTTPException(status_code=404, detail="Candidate not found")
+    cand = get_candidate(db, current_user, candidate_id)
     return decision_status(db, cand)
 
 
 @router.post("/decide")
 def submit_human_decision(payload: HumanReviewCreate, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    cand = db.query(Candidate).filter(Candidate.candidate_id == payload.candidate_id).first()
-    if not cand:
-        raise HTTPException(status_code=404, detail="Candidate not found")
+    # Only people who can see the application (same company, on its job's team or admin) can sign off.
+    cand = get_candidate(db, current_user, payload.candidate_id)
     status = decision_status(db, cand)
     if not status["can_decide"]:
         raise HTTPException(status_code=409, detail=status["blocking_reason"])

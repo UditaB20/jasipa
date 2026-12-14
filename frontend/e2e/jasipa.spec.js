@@ -47,10 +47,10 @@ test.describe.serial("JASIPA end to end", () => {
     await shot(page, "01-login");
   });
 
-  test(t("HR sign-in and dashboard", "hr@jasipa.ai / admin123", "dashboard counts match the Kaggle import (36 dataset records + 2 demo logins)"), async ({ page }) => {
+  test(t("HR sign-in and dashboard", "hr@jasipa.ai / admin123", "dashboard counts match the Kaggle import (36 dataset records; demo candidate logins have not applied, so belong to no company yet)"), async ({ page }) => {
     await signIn(page, "hr@jasipa.ai", "admin123");
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-    await expect(page.locator(".stat").first()).toContainText("38");
+    await expect(page.locator(".stat").first()).toContainText("36");
     await shot(page, "02-dashboard");
   });
 
@@ -89,7 +89,7 @@ test.describe.serial("JASIPA end to end", () => {
 
   test(t("Candidate registration, resume upload and application", "register in the portal, upload a PDF resume, apply to the new job", "resume shown in sections with a Download original button; application submitted"), async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("tab", { name: "Create candidate account" }).click();
+    await page.getByRole("tab", { name: "I'm a candidate" }).click();
     await page.getByLabel("Full name").fill("Jordan Rivera");
     await page.getByLabel("Email").fill(CANDIDATE_EMAIL);
     await page.getByLabel(/^Password/).fill("s3cure-pass!");

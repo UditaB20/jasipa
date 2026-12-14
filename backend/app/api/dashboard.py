@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends
+from sqlalchemy import false
 from sqlalchemy.orm import Session
 
 from app.auth.security import require_hr
 from app.database.models import BiasCheck, Candidate, JobDescription, PanelDecision
 from app.database.session import get_db
+from app.services.access import company_jobs, visible_candidates
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
@@ -21,8 +23,9 @@ ATTENTION = ("STATISTICALLY_SUPPORTED_DISPARITY", "POTENTIAL_DISPARITY_INDICATOR
 
 @router.get("/summary")
 def dashboard_summary(current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    candidates = db.query(Candidate).all()
-    jobs = {j.jd_id: j.title for j in db.query(JobDescription).all()}
+    candidates = visible_candidates(db, current_user).all()
+    all_jobs = company_jobs(db, current_user).all()
+    jobs = {j.jd_id: j.title for j in all_jobs}
     counts = {label: sum(1 for c in candidates if c.current_stage in stages) for label, stages in PIPELINE_GROUPS}
 
     awaiting = []
@@ -39,11 +42,13 @@ def dashboard_summary(current_user: dict = Depends(require_hr), db: Session = De
                          "waiting_since": (panel.created_at if panel else cand.updated_at).isoformat() if (panel or cand.updated_at) else None})
 
     latest_bias = {}
-    for check in db.query(BiasCheck).order_by(BiasCheck.created_at.asc()).all():
+    visible = {c.candidate_id for c in candidates}
+    for check in db.query(BiasCheck).filter(BiasCheck.candidate_id.in_(visible) if visible else false()).order_by(BiasCheck.created_at.asc()).all():
         latest_bias[check.candidate_id] = check.flag_status
     return {
         "total_candidates": len(candidates),
-        "open_jobs": len(jobs),
+        "open_jobs": sum(1 for j in all_jobs if (j.status or "OPEN") == "OPEN"),
+        "company_name": current_user.get("company_name"),
         "awaiting_decision": len(awaiting),
         "bias_attention": sum(1 for status in latest_bias.values() if status in ATTENTION),
         "pipeline": [{"label": label, "count": counts[label]} for label, _ in PIPELINE_GROUPS],

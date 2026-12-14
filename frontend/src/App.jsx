@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Briefcase, History, LayoutDashboard, Menu, Scale, Settings, TrendingUp, Users, FileText, ClipboardList, UserRound } from "lucide-react";
+import { Briefcase, Building2, History, LayoutDashboard, Menu, Scale, Settings, TrendingUp, Users, FileText, ClipboardList, UserRound } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import { ToastProvider, useHashRoute } from "./components/ui";
 import { getDashboard } from "./services/api";
@@ -12,6 +12,7 @@ import BiasAnalytics from "./pages/BiasAnalytics";
 import LearningPage from "./pages/LearningPage";
 import AuditLogs from "./pages/AuditLogs";
 import SettingsPage from "./pages/SettingsPage";
+import CompanyPage from "./pages/CompanyPage";
 import CandidatePortal from "./pages/CandidatePortal";
 
 function readStoredUser() {
@@ -49,6 +50,8 @@ function HRApp({ user, onLogout }) {
     { id: "bias", label: "Bias monitor", icon: Scale },
     { id: "outcomes", label: "Hiring outcomes", icon: TrendingUp },
     { id: "audit", label: "Audit log", icon: History },
+    { section: "Workspace" },
+    { id: "company", label: "Company & team", icon: Building2 },
     { id: "settings", label: "Settings", icon: Settings },
   ];
 
@@ -59,11 +62,12 @@ function HRApp({ user, onLogout }) {
   else if (section === "bias") page = <BiasAnalytics />;
   else if (section === "outcomes") page = <LearningPage user={user} />;
   else if (section === "audit") page = <AuditLogs />;
+  else if (section === "company") page = <CompanyPage user={user} />;
   else if (section === "settings") page = <SettingsPage user={user} />;
   else page = <Dashboard />;
 
   return (
-    <Shell items={items} active={section} user={user} onLogout={onLogout} menuOpen={menuOpen} setMenuOpen={setMenuOpen} subtitle="Hiring workspace">
+    <Shell items={items} active={section} user={user} onLogout={onLogout} menuOpen={menuOpen} setMenuOpen={setMenuOpen} subtitle={user.company_name || "Hiring workspace"}>
       {page}
     </Shell>
   );
@@ -72,16 +76,17 @@ function HRApp({ user, onLogout }) {
 function CandidateApp({ user, onLogout }) {
   const [path] = useHashRoute("/overview");
   const [menuOpen, setMenuOpen] = useState(false);
-  const section = path.split("?")[0].split("/").filter(Boolean)[0] || "overview";
+  const [route, query = ""] = path.split("?");
+  const section = route.split("/").filter(Boolean)[0] || "overview";
   const items = [
-    { id: "overview", label: "My application", icon: ClipboardList },
+    { id: "overview", label: "My applications", icon: ClipboardList },
     { id: "jobs", label: "Open roles", icon: Briefcase },
     { id: "assessments", label: "Assessments", icon: FileText },
     { id: "profile", label: "Profile & resume", icon: UserRound },
   ];
   return (
     <Shell items={items} active={section} user={user} onLogout={onLogout} menuOpen={menuOpen} setMenuOpen={setMenuOpen} subtitle="Candidate portal">
-      <CandidatePortal section={section} user={user} />
+      <CandidatePortal section={section} query={query} user={user} />
     </Shell>
   );
 }

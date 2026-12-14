@@ -2,8 +2,10 @@ from datetime import datetime, timedelta
 from typing import Optional, Literal
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import false
 from sqlalchemy.orm import Session
-from app.auth.security import require_hr
+from app.auth.security import require_hr, require_platform_admin
+from app.services.access import get_candidate, visible_candidate_ids
 from app.config import settings, panel_coordinator_config
 from app.database.models import StrategyMetric, HumanExpertTask, Candidate, HiringOutcome, BiasCheck
 from app.database.session import get_db
@@ -11,6 +13,12 @@ from app.services.bias_service import calculate_cohort_analytics
 from app.services.audit_service import log_event
 
 router = APIRouter(prefix="/admin", tags=["HR Administration & Monitoring"])
+
+
+def _company_metrics(db: Session, user: dict):
+    """Agent telemetry for this company's applications only."""
+    return db.query(StrategyMetric).join(Candidate, Candidate.candidate_id == StrategyMetric.candidate_id).filter(
+        Candidate.company_id == user["company_id"])
 
 
 class PanelCoordinatorConfigPatch(BaseModel):
@@ -28,7 +36,7 @@ class ExpertTaskUpdate(BaseModel):
 @router.get("/strategy-effectiveness")
 def strategy_effectiveness(user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     since = datetime.utcnow() - timedelta(days=30)
-    rows = db.query(StrategyMetric).filter(StrategyMetric.timestamp >= since).all()
+    rows = _company_metrics(db, user).filter(StrategyMetric.timestamp >= since).all()
     by_strategy = {}
     invocations = {}
     for row in rows:
@@ -56,7 +64,8 @@ def strategy_effectiveness(user: dict = Depends(require_hr), db: Session = Depen
 
 @router.get("/expert-tasks")
 def list_expert_tasks(status: str = "PENDING", user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    query = db.query(HumanExpertTask)
+    ids = visible_candidate_ids(db, user)
+    query = db.query(HumanExpertTask).filter(HumanExpertTask.candidate_id.in_(ids) if ids else false())
     if status.upper() != "ALL":
         query = query.filter(HumanExpertTask.status == status.upper())
     return [{"task_id": task.task_id, "candidate_id": task.candidate_id,
@@ -69,8 +78,9 @@ def list_expert_tasks(status: str = "PENDING", user: dict = Depends(require_hr),
 @router.patch("/expert-tasks/{task_id}")
 def update_expert_task(task_id: str, payload: ExpertTaskUpdate, user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     task = db.query(HumanExpertTask).filter_by(task_id=task_id).first()
-    if not task:
+    if not task or not task.candidate_id:
         raise HTTPException(status_code=404, detail="Expert task not found")
+    get_candidate(db, user, task.candidate_id, detail="Expert task not found")
     task.status = payload.status
     if payload.assigned_to:
         task.assigned_to = payload.assigned_to
@@ -86,7 +96,7 @@ def get_panel_coordinator_config(user: dict = Depends(require_hr)):
 
 
 @router.patch("/panel-coordinator-config")
-def patch_panel_coordinator_config(payload: PanelCoordinatorConfigPatch, user: dict = Depends(require_hr), db: Session = Depends(get_db)):
+def patch_panel_coordinator_config(payload: PanelCoordinatorConfigPatch, user: dict = Depends(require_platform_admin), db: Session = Depends(get_db)):
     changes = payload.model_dump(exclude_unset=True)
     for key, value in changes.items():
         setattr(panel_coordinator_config, key, value)
@@ -98,7 +108,7 @@ def patch_panel_coordinator_config(payload: PanelCoordinatorConfigPatch, user: d
 @router.get("/metrics/panel-synthesis")
 def panel_synthesis_metrics(user: dict = Depends(require_hr), db: Session = Depends(get_db)):
     since = datetime.utcnow() - timedelta(days=30)
-    rows = db.query(StrategyMetric).filter(StrategyMetric.agent_name == "PanelCoordinatorAgent",
+    rows = _company_metrics(db, user).filter(StrategyMetric.agent_name == "PanelCoordinatorAgent",
                                             StrategyMetric.timestamp >= since).all()
     groups = {}
     for row in rows:
@@ -118,7 +128,8 @@ def panel_synthesis_metrics(user: dict = Depends(require_hr), db: Session = Depe
 
 @router.get("/bias-checks/summary")
 def bias_check_summary(user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    checks = db.query(BiasCheck).all()
+    checks = db.query(BiasCheck).join(Candidate, Candidate.candidate_id == BiasCheck.candidate_id).filter(
+        Candidate.company_id == user["company_id"]).all()
     by_status = {}
     for check in checks:
         by_status[check.flag_status] = by_status.get(check.flag_status, 0) + 1
@@ -128,12 +139,12 @@ def bias_check_summary(user: dict = Depends(require_hr), db: Session = Depends(g
 
 @router.get("/bias-checks/by-cohort")
 def bias_checks_by_cohort(user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    return calculate_cohort_analytics(db)
+    return calculate_cohort_analytics(db, company_id=user["company_id"])
 
 
 @router.get("/outcomes")
 def outcome_summary(cohort_tag: Optional[str] = None, user: dict = Depends(require_hr), db: Session = Depends(get_db)):
-    query = db.query(HiringOutcome, Candidate).join(Candidate)
+    query = db.query(HiringOutcome, Candidate).join(Candidate).filter(Candidate.company_id == user["company_id"])
     if cohort_tag:
         query = query.filter(Candidate.cohort_tag == cohort_tag)
     rows = query.all()

@@ -9,12 +9,95 @@ from app.database.session import Base
 def generate_uuid():
     return str(uuid.uuid4())
 
+class Company(Base):
+    """A hiring workspace. Every job, application and HR user belongs to exactly one company."""
+    __tablename__ = "companies"
+
+    company_id = Column(String, primary_key=True, default=generate_uuid, index=True)
+    name = Column(String, nullable=False)
+    slug = Column(String, nullable=False, unique=True, index=True)
+    website = Column(String, nullable=True)
+    industry = Column(String, nullable=True)
+    description = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    users = relationship("User", back_populates="company")
+
+
+class User(Base):
+    """A member of a company workspace (HR side). Candidates sign in through CandidateProfile instead."""
+    __tablename__ = "users"
+
+    user_id = Column(String, primary_key=True, default=generate_uuid, index=True)
+    company_id = Column(String, ForeignKey("companies.company_id"), nullable=False, index=True)
+    email = Column(String, nullable=False, unique=True, index=True)
+    name = Column(String, nullable=False)
+    # COMPANY_ADMIN sees every application in the company and manages members; RECRUITER and REVIEWER
+    # see applications for jobs they own or are on the hiring team of.
+    role = Column(String, nullable=False, default="RECRUITER")
+    password_hash = Column(String, nullable=False)
+    is_active = Column(Boolean, default=True)
+    # Can change process-wide settings (e.g. panel coordinator config) that affect every company.
+    is_platform_admin = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    company = relationship("Company", back_populates="users")
+
+
+class JobTeamMember(Base):
+    """Hiring team for one job: these users (plus the owner and company admins) see its applications."""
+    __tablename__ = "job_team_members"
+
+    member_id = Column(String, primary_key=True, default=generate_uuid)
+    jd_id = Column(String, ForeignKey("job_descriptions.jd_id"), nullable=False, index=True)
+    user_id = Column(String, ForeignKey("users.user_id"), nullable=False, index=True)
+    added_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CandidateProfile(Base):
+    """The person behind one or more applications: portal login plus their current resume.
+
+    Each application (a `candidates` row) keeps its own copy of the resume as evaluated, so a company
+    only ever sees what was submitted to it and evidence cannot change under a panel decision.
+    """
+    __tablename__ = "candidate_profiles"
+
+    profile_id = Column(String, primary_key=True, default=generate_uuid, index=True)
+    name = Column(String, nullable=False)
+    email = Column(String, nullable=False, unique=True, index=True)
+    phone = Column(String, nullable=True)
+    password_hash = Column(String, nullable=True)
+    resume_text = Column(Text, nullable=True)
+    resume_file_path = Column(String, nullable=True)
+    resume_original_filename = Column(String, nullable=True)
+    resume_hash = Column(String, nullable=True)
+    resume_profile = Column(JSON, default=dict)
+    skills_extracted = Column(JSON, default=list)
+    experience_years = Column(Float, default=0.0)
+    education = Column(String, nullable=True)
+    current_stage = Column(String, default="REGISTERED")  # Only used for resume parse status (MANUAL_REVIEW_REQUIRED)
+    target_jd_id = None  # Profiles are not tied to a job; lets resume ingestion treat both record types alike
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class Candidate(Base):
+    """One application dossier: a person's resume as submitted to one company's job, plus its evaluation.
+
+    Historically a candidate had exactly one application, so the evaluation records (screening,
+    assessments, panel, bias check, human review, audit) all key on candidate_id. That id now
+    identifies an application; the person is CandidateProfile (profile_id).
+    """
     __tablename__ = "candidates"
 
     candidate_id = Column(String, primary_key=True, default=generate_uuid, index=True)
+    profile_id = Column(String, ForeignKey("candidate_profiles.profile_id"), nullable=True, index=True)
+    company_id = Column(String, ForeignKey("companies.company_id"), nullable=True, index=True)
+    created_by_user_id = Column(String, nullable=True)  # HR user who entered the record (None for portal applications)
     name = Column(String, nullable=False, index=True)
-    email = Column(String, nullable=False, unique=True, index=True)
+    # Not unique: the same person can apply to several jobs, each with its own application row.
+    email = Column(String, nullable=False, index=True)
     phone = Column(String, nullable=True)
     # Self-reported/HR-recorded cohort used only for aggregate bias monitoring; None means not recorded.
     cohort_tag = Column(String, nullable=True, default=None)
@@ -76,10 +159,15 @@ class JobDescription(Base):
     min_experience = Column(Float, default=2.0)
     education_requirement = Column(String, default="Bachelor's in Computer Science or related field")
     rubric_version = Column(String, default="1.0")
+    company_id = Column(String, ForeignKey("companies.company_id"), nullable=True, index=True)
+    owner_user_id = Column(String, ForeignKey("users.user_id"), nullable=True, index=True)
+    status = Column(String, default="OPEN", index=True)  # OPEN (accepting applications) or CLOSED
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relationships
     candidates = relationship("Candidate", back_populates="job_description")
+    company = relationship("Company")
+    owner = relationship("User")
     rubrics = relationship("Rubric", back_populates="job_description", cascade="all, delete-orphan")
     question_sets = relationship("QuestionSet", back_populates="job_description", cascade="all, delete-orphan")
 
@@ -313,7 +401,8 @@ class AuditLog(Base):
 
     log_id = Column(String, primary_key=True, default=generate_uuid, index=True)
     seq = Column(Integer, nullable=True, index=True)  # Monotonic chain position (timestamps can tie)
-    hash_version = Column(Integer, nullable=True)  # 2 = hash covers the full canonical entry
+    hash_version = Column(Integer, nullable=True)  # 2 = hash covers the full canonical entry; 3 adds company_id
+    company_id = Column(String, nullable=True, index=True)  # Workspace the entry belongs to (None = platform event)
     candidate_id = Column(String, ForeignKey("candidates.candidate_id"), nullable=True, index=True)
     stage = Column(String, nullable=False)
     event = Column(String, nullable=False)

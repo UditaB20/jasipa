@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Briefcase, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { createJob, getJobRubric, getJobs, getQuestionSet, getRubricVersions, regenerateQuestionSet, updateJobRubric } from "../services/api";
+import { createJob, getCompany, getJobRubric, getJobTeam, getJobs, getQuestionSet, getRubricVersions, regenerateQuestionSet, updateJobRubric, updateJobStatus, updateJobTeam } from "../services/api";
 import { Alert, Badge, Card, Drawer, EmptyState, ErrorState, Field, LoadingBlock, PageHeader, PageLoading, Spinner, Tabs, fmtDate, fmtDateTime, useAsync, useToast } from "../components/ui";
 
 export default function JobDescriptions() {
@@ -28,6 +28,7 @@ export default function JobDescriptions() {
               <div key={j.jd_id} className={`list-item clickable ${j.jd_id === selected ? "selected" : ""}`} onClick={() => setSelected(j.jd_id)}
                 role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSelected(j.jd_id)}>
                 <div><div className="cell-title">{j.title}</div><div className="cell-sub">{j.department} · rubric v{j.rubric_version}</div></div>
+                {j.status === "CLOSED" && <Badge>Closed</Badge>}
               </div>
             ))}
           </Card>
@@ -40,15 +41,25 @@ export default function JobDescriptions() {
 }
 
 function JobDetail({ job, onChanged }) {
+  const toast = useToast();
   const [tab, setTab] = useState("overview");
+  const [busy, setBusy] = useState(false);
+  const closed = job.status === "CLOSED";
+  const toggle = async () => {
+    setBusy(true);
+    try { await updateJobStatus(job.jd_id, closed ? "OPEN" : "CLOSED"); toast(closed ? "Job reopened to new applications." : "Job closed. Existing applications continue."); await onChanged(); }
+    catch (err) { toast(err.message, "error"); } finally { setBusy(false); }
+  };
   return (
     <div>
-      <Card>
+      <Card actions={<div className="row"><Badge tone={closed ? "neutral" : "success"}>{closed ? "Closed" : "Open"}</Badge>
+        <button className="btn btn-secondary btn-sm" onClick={toggle} disabled={busy}>{busy && <Spinner />}{closed ? "Reopen" : "Close job"}</button></div>}>
         <h2 style={{ fontSize: 18 }}>{job.title}</h2>
         <p className="small dim mt-4">{job.department} · {job.min_experience}+ years · created {fmtDate(job.created_at)}</p>
       </Card>
       <div className="mt-16">
-        <Tabs active={tab} onChange={setTab} tabs={[{ id: "overview", label: "Overview" }, { id: "rubric", label: "Scoring rubric" }, { id: "assessment", label: "Assessment" }]} />
+        <Tabs active={tab} onChange={setTab} tabs={[{ id: "overview", label: "Overview" }, { id: "team", label: "Hiring team" }, { id: "rubric", label: "Scoring rubric" }, { id: "assessment", label: "Assessment" }]} />
+        {tab === "team" && <TeamEditor job={job} />}
         {tab === "overview" && (
           <Card>
             <p className="small" style={{ whiteSpace: "pre-wrap" }}>{job.description}</p>
@@ -64,6 +75,44 @@ function JobDetail({ job, onChanged }) {
         {tab === "assessment" && <AssessmentPreview job={job} />}
       </div>
     </div>
+  );
+}
+
+const ROLE_LABELS = { COMPANY_ADMIN: "Admin", RECRUITER: "Recruiter", REVIEWER: "Reviewer" };
+
+function TeamEditor({ job }) {
+  const toast = useToast();
+  const { data, loading, error, reload } = useAsync(() => Promise.all([getJobTeam(job.jd_id), getCompany()]), [job.jd_id]);
+  const [saving, setSaving] = useState(false);
+  if (loading && !data) return <Card><LoadingBlock /></Card>;
+  if (error) return <Alert tone="danger">{error.message}</Alert>;
+  const [team, company] = data;
+  const onTeam = new Set(team.team.map((m) => m.user_id));
+  const toggle = async (member) => {
+    const next = onTeam.has(member.user_id) ? [...onTeam].filter((id) => id !== member.user_id) : [...onTeam, member.user_id];
+    setSaving(true);
+    try { await updateJobTeam(job.jd_id, { user_ids: next }); toast("Hiring team updated."); await reload(); }
+    catch (err) { toast(err.message, "error"); } finally { setSaving(false); }
+  };
+  return (
+    <Card title="Who sees applications for this job" subtitle="Applications are routed only to this company. Inside it, the owner, the people on this team and company admins can see and decide on them." pad={false}>
+      {company.members.filter((m) => m.is_active).map((m) => {
+        const owner = team.owner?.user_id === m.user_id;
+        const admin = m.role === "COMPANY_ADMIN";
+        return (
+          <div key={m.user_id} className="list-item">
+            <div><div className="cell-title">{m.name}</div><div className="cell-sub">{m.email} · {ROLE_LABELS[m.role] || m.role}</div></div>
+            {owner ? <Badge tone="accent">Owner</Badge> : admin && !onTeam.has(m.user_id) ? <Badge>Sees all (admin)</Badge> : (
+              <label className="row small" style={{ gap: 6 }}>
+                <input type="checkbox" checked={onTeam.has(m.user_id)} disabled={!team.can_manage || saving} onChange={() => toggle(m)} />
+                On hiring team
+              </label>
+            )}
+          </div>
+        );
+      })}
+      {!team.can_manage && <p className="xs dim" style={{ padding: 12 }}>Only the owner, the hiring team or a company admin can change the team.</p>}
+    </Card>
   );
 }
 

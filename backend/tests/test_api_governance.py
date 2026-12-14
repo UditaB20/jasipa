@@ -135,12 +135,13 @@ def test_dataset_candidate_pipeline_reports_incomplete_evidence(client, hr_heade
     assert body["skill_result"]["status"] == "INSUFFICIENT_EVIDENCE" and body["behavioral_result"]["status"] == "INSUFFICIENT_EVIDENCE"
 
 
-def test_ai_cannot_write_a_rejection_through_mcp(client, hr_headers):
+def test_ai_cannot_write_a_rejection_through_mcp(client, hr_headers, db):
     """Feature: Governance – no autonomous rejection via tools (negative)
     Input: MCP save_panel_decision with recommendation AUTO_REJECT; tool listing
     Expected: tool error 'not allowed'; save_human_review not exposed"""
+    cid = db.query(Candidate).filter(Candidate.source == "dataset_import", Candidate.target_jd_id == "JD-KAG-HR").first().candidate_id
     response = client.post("/api/mcp/execute", headers=hr_headers, json={"name": "save_panel_decision", "arguments": {
-        "candidate_id": "x", "jd_id": "JD-KAG-HR", "merged_score": 10, "recommendation": "AUTO_REJECT"}}).json()
+        "candidate_id": cid, "jd_id": "JD-KAG-HR", "merged_score": 10, "recommendation": "AUTO_REJECT"}}).json()
     assert response["isError"] and "not allowed" in response["error"]
     assert "save_human_review" not in [t["name"] for t in client.get("/api/mcp/tools", headers=hr_headers).json()["tools"]]
 
@@ -240,9 +241,10 @@ def test_audit_chain_verifies_and_detects_tampering(client, hr_headers, db):
 def test_dashboard_summary_counts_are_consistent(client, hr_headers, db):
     """Feature: Dashboard – database consistency
     Input: GET /dashboard/summary
-    Expected: total equals candidate rows; pipeline counts sum to the total; awaiting list items have bias statuses"""
+    Expected: total equals the company's application rows; pipeline counts sum to the total; awaiting list items have bias statuses"""
     summary = client.get("/api/dashboard/summary", headers=hr_headers).json()
-    assert summary["total_candidates"] == db.query(Candidate).count()
+    company_id = client.get("/api/company/", headers=hr_headers).json()["company_id"]
+    assert summary["total_candidates"] == db.query(Candidate).filter(Candidate.company_id == company_id).count()
     assert sum(step["count"] for step in summary["pipeline"]) == summary["total_candidates"]
     assert all(item["bias_flag_status"] for item in summary["awaiting_list"] if item["merged_score"] is not None)
 

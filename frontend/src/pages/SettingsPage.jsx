@@ -28,18 +28,19 @@ export default function SettingsPage({ user }) {
       <PageHeader title="Settings" subtitle="Evaluation configuration and the health of the automated scoring." />
       <div className="stack">
         <Card title="Account">
-          <dl className="kv"><dt>Name</dt><dd>{user.name}</dd><dt>Email</dt><dd>{user.email}</dd><dt>Role</dt><dd>HR reviewer: can record decisions and edit rubrics</dd></dl>
+          <dl className="kv"><dt>Name</dt><dd>{user.name}</dd><dt>Email</dt><dd>{user.email}</dd><dt>Company</dt><dd>{user.company_name || "—"}</dd>
+            <dt>Role</dt><dd>{{ COMPANY_ADMIN: "Company admin: sees every application in the company", RECRUITER: "Recruiter: sees applications for jobs you own or are on the team of", REVIEWER: "Reviewer: reviews applications for jobs you are on the team of" }[user.company_role] || "HR"}</dd></dl>
         </Card>
 
-        <Card title="Panel summary" subtitle="An optional LLM can rephrase the panel's computed facts into a summary. It never changes scores or routing.">
+        <Card title="Panel summary" subtitle={`An optional LLM can rephrase the panel's computed facts into a summary. It never changes scores or routing.${user.is_platform_admin ? "" : " This applies to every company, so only a platform administrator can change it."}`}>
           <div className="form-grid">
             <Field label="Summary writer">
-              <select className="select" value={config.use_llm_synthesis ? "llm" : "template"} disabled={saving} onChange={(e) => saveConfig({ use_llm_synthesis: e.target.value === "llm" })}>
+              <select className="select" value={config.use_llm_synthesis ? "llm" : "template"} disabled={saving || !user.is_platform_admin} onChange={(e) => saveConfig({ use_llm_synthesis: e.target.value === "llm" })}>
                 <option value="llm">LLM when available, template otherwise</option><option value="template">Template only</option>
               </select>
             </Field>
             <Field label="Detail level">
-              <select className="select" value={config.explanation_detail_level} disabled={saving} onChange={(e) => saveConfig({ explanation_detail_level: e.target.value })}>
+              <select className="select" value={config.explanation_detail_level} disabled={saving || !user.is_platform_admin} onChange={(e) => saveConfig({ explanation_detail_level: e.target.value })}>
                 <option value="brief">Brief</option><option value="detailed">Detailed</option><option value="comprehensive">Comprehensive</option>
               </select>
             </Field>
