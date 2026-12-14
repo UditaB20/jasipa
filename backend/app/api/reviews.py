@@ -105,5 +105,11 @@ def submit_human_decision(payload: HumanReviewCreate, current_user: dict = Depen
               output={"decision": payload.decision, "is_final": is_final, "outcome": outcome, "stage": cand.current_stage},
               rubric_version=panel.rubric_version, model_name="n/a")
     if is_final:
-        record_decision_event(db, cand, payload.decision, (payload.candidate_message or "").strip() or None)
+        event = record_decision_event(db, cand, payload.decision, (payload.candidate_message or "").strip() or None)
+        # The outcome also lands in the candidate's inbox (and is emailed), so status updates never depend on someone remembering.
+        if cand.target_jd_id:
+            from app.services.inbox import get_or_create_conversation, post_message
+            conv = get_or_create_conversation(db, cand, created_by=reviewer_id)
+            post_message(db, conv, cand, sender_type="SYSTEM", body=f"{event.title}\n\n{event.message}", kind="STATUS_UPDATE",
+                         sender_name=current_user.get("company_name") or "Hiring team", email=True)
     return {"review": saved, "outcome": outcome, "status": decision_status(db, cand)}

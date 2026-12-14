@@ -132,3 +132,15 @@ export const submitCandidateTechnical = (answers, appId) => post(`/candidate/sub
 export const submitCandidateBehavioral = (answers, appId) => post(`/candidate/submit-behavioral${appQuery(appId)}`, { answers });
 export const getApplicationStatus = (appId) => request(`/candidate/applications/${encodeURIComponent(appId)}/status`);
 export const getCandidateTimeline = (appId) => request(`/candidate/timeline${appQuery(appId)}`);
+
+// Inbox: recruiters (company-scoped) and candidates (own applications only)
+export const getInbox = (candidateId) => request(`/inbox/conversations${candidateId ? `?candidate_id=${encodeURIComponent(candidateId)}` : ""}`);
+export const getInboxUnread = () => request("/inbox/unread-count");
+export const getConversation = (id) => request(`/inbox/conversations/${id}`);
+export const sendFirstMessage = (data) => post("/inbox/messages", data);
+export const sendMessage = (id, data) => post(`/inbox/conversations/${id}/messages`, data);
+export const draftMessage = (data) => post("/inbox/draft", data);
+export const getMyInbox = () => request("/candidate/inbox/conversations");
+export const getMyConversation = (id) => request(`/candidate/inbox/conversations/${id}`);
+export const replyAsCandidate = (id, body) => post(`/candidate/inbox/conversations/${id}/messages`, { body });
+export const respondToInterview = (id, data) => post(`/candidate/inbox/conversations/${id}/interview-response`, data);

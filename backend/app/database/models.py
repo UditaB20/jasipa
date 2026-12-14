@@ -102,6 +102,67 @@ class ApplicationEvent(Base):
     candidate = relationship("Candidate", back_populates="events")
 
 
+class Conversation(Base):
+    """Recruiter–candidate thread about one application. Owned by the application's company."""
+    __tablename__ = "conversations"
+
+    conversation_id = Column(String, primary_key=True, default=generate_uuid, index=True)
+    candidate_id = Column(String, ForeignKey("candidates.candidate_id"), nullable=False, unique=True, index=True)
+    company_id = Column(String, ForeignKey("companies.company_id"), nullable=False, index=True)
+    subject = Column(String, nullable=False)
+    created_by_user_id = Column(String, nullable=True)
+    candidate_last_read_at = Column(DateTime, nullable=True)
+    last_message_at = Column(DateTime, default=datetime.utcnow, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    messages = relationship("Message", back_populates="conversation", cascade="all, delete-orphan", order_by="Message.created_at")
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    message_id = Column(String, primary_key=True, default=generate_uuid, index=True)
+    conversation_id = Column(String, ForeignKey("conversations.conversation_id"), nullable=False, index=True)
+    sender_type = Column(String, nullable=False)  # HR, CANDIDATE, SYSTEM
+    sender_user_id = Column(String, nullable=True)
+    sender_name = Column(String, nullable=True)
+    kind = Column(String, nullable=False, default="MESSAGE")  # MESSAGE, INTERVIEW_INVITE, INTERVIEW_RESPONSE, STATUS_UPDATE
+    body = Column(Text, nullable=False)
+    # INTERVIEW_INVITE: {"slots": [iso], "duration_minutes", "mode", "details", "status", "chosen_slot"}
+    interview = Column(JSON, nullable=True)
+    ai_assisted = Column(Boolean, default=False)  # The recruiter started from an AI draft (they still edited and sent it)
+    emailed = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    conversation = relationship("Conversation", back_populates="messages")
+
+
+class ConversationRead(Base):
+    """Per-recruiter read marker, so each member of the hiring team has their own unread count."""
+    __tablename__ = "conversation_reads"
+
+    read_id = Column(String, primary_key=True, default=generate_uuid)
+    conversation_id = Column(String, ForeignKey("conversations.conversation_id"), nullable=False, index=True)
+    user_id = Column(String, ForeignKey("users.user_id"), nullable=False, index=True)
+    last_read_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class OutboundEmail(Base):
+    """Every email the platform sends. With EMAIL_BACKEND=log (default) emails are recorded here and logged,
+    not delivered; a real provider can be plugged in later without changing callers."""
+    __tablename__ = "outbound_emails"
+
+    email_id = Column(String, primary_key=True, default=generate_uuid)
+    company_id = Column(String, nullable=True, index=True)
+    conversation_id = Column(String, nullable=True, index=True)
+    to_address = Column(String, nullable=False)
+    subject = Column(String, nullable=False)
+    body = Column(Text, nullable=False)
+    backend = Column(String, nullable=False, default="log")
+    status = Column(String, nullable=False, default="LOGGED")  # LOGGED, SENT, FAILED
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
 class SavedJob(Base):
     """A job a candidate bookmarked in the Opportunities hub."""
     __tablename__ = "saved_jobs"

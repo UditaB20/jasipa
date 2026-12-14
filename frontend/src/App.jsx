@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Briefcase, Building2, History, LayoutDashboard, Menu, Scale, Settings, TrendingUp, Users, FileText, ClipboardList, UserRound } from "lucide-react";
+import { Briefcase, Building2, History, Mail, LayoutDashboard, Menu, Scale, Settings, TrendingUp, Users, FileText, ClipboardList, UserRound } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import { ToastProvider, useHashRoute } from "./components/ui";
-import { getDashboard } from "./services/api";
+import { getDashboard, getInboxUnread, getMyInbox } from "./services/api";
+import { CandidateInbox, HRInbox } from "./pages/Inbox";
 import LoginPage from "./pages/LoginPage";
 import Dashboard from "./pages/Dashboard";
 import JobDescriptions from "./pages/JobDescriptions";
@@ -32,12 +33,14 @@ function HRApp({ user, onLogout }) {
   const [path] = useHashRoute("/dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [awaiting, setAwaiting] = useState(0);
+  const [unread, setUnread] = useState(0);
   const [route, query = ""] = path.split("?");
   const parts = route.split("/").filter(Boolean);
   const section = parts[0] || "dashboard";
 
   const refreshCount = useCallback(() => {
     getDashboard().then((d) => setAwaiting(d.awaiting_decision)).catch(() => {});
+    getInboxUnread().then((d) => setUnread(d.unread)).catch(() => {});
   }, []);
   useEffect(() => { refreshCount(); }, [refreshCount, path]);
 
@@ -46,6 +49,7 @@ function HRApp({ user, onLogout }) {
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "candidates", label: "Candidates", icon: Users, count: awaiting },
     { id: "jobs", label: "Jobs", icon: Briefcase },
+    { id: "inbox", label: "Inbox", icon: Mail, count: unread },
     { section: "Governance" },
     { id: "bias", label: "Bias monitor", icon: Scale },
     { id: "outcomes", label: "Hiring outcomes", icon: TrendingUp },
@@ -62,6 +66,7 @@ function HRApp({ user, onLogout }) {
   else if (section === "bias") page = <BiasAnalytics />;
   else if (section === "outcomes") page = <LearningPage user={user} />;
   else if (section === "audit") page = <AuditLogs />;
+  else if (section === "inbox") page = <HRInbox query={query} />;
   else if (section === "company") page = <CompanyPage user={user} />;
   else if (section === "settings") page = <SettingsPage user={user} />;
   else page = <Dashboard />;
@@ -76,17 +81,21 @@ function HRApp({ user, onLogout }) {
 function CandidateApp({ user, onLogout }) {
   const [path] = useHashRoute("/overview");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const refreshUnread = useCallback(() => { getMyInbox().then((d) => setUnread(d.unread_total)).catch(() => {}); }, []);
+  useEffect(() => { refreshUnread(); }, [refreshUnread, path]);
   const [route, query = ""] = path.split("?");
   const section = route.split("/").filter(Boolean)[0] || "overview";
   const items = [
     { id: "overview", label: "My applications", icon: ClipboardList },
     { id: "jobs", label: "Opportunities", icon: Briefcase },
     { id: "assessments", label: "Assessments", icon: FileText },
+    { id: "messages", label: "Messages", icon: Mail, count: unread },
     { id: "profile", label: "Profile & resume", icon: UserRound },
   ];
   return (
     <Shell items={items} active={section} user={user} onLogout={onLogout} menuOpen={menuOpen} setMenuOpen={setMenuOpen} subtitle="Candidate portal">
-      <CandidatePortal section={section} query={query} user={user} />
+      {section === "messages" ? <CandidateInbox query={query} onRead={refreshUnread} /> : <CandidatePortal section={section} query={query} user={user} />}
     </Shell>
   );
 }

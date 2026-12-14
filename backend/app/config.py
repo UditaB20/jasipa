@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     BIAS_SIGNIFICANCE_LEVEL: float = 0.05   # two-sided Fisher's exact test
     BIAS_MIN_GROUP_SIZE: int = 5            # below this a group comparison is reported as insufficient data
 
+    # Outbound email. "log" records each email in outbound_emails and the server log without delivering it.
+    EMAIL_BACKEND: Literal["log"] = "log"
+    EMAIL_FROM: str = "no-reply@jasipa.local"
+
     FALLBACK_STRATEGY_CHAIN: List[str] = ["llm", "regex", "heuristic", "star", "human_expert"]
     FALLBACK_TIMEOUT_SECONDS: float = 30.0
     FALLBACK_ALERT_THRESHOLD: float = 20.0

@@ -4,6 +4,7 @@ import { tc } from "./test/tc";
 
 vi.mock("./services/api", () => ({
   getDashboard: vi.fn(), login: vi.fn(), register: vi.fn(), getCandidates: vi.fn(), getJobs: vi.fn(),
+  getInboxUnread: vi.fn(() => Promise.resolve({ unread: 0 })), getMyInbox: vi.fn(() => Promise.resolve({ unread_total: 0 })), registerCompany: vi.fn(),
 }));
 import * as api from "./services/api";
 import App from "./App";

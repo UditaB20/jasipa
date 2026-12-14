@@ -19,6 +19,7 @@ from app.api.learning import router as learning_router
 from app.api.admin import router as admin_router
 from app.api.dashboard import router as dashboard_router
 from app.api.company import router as company_router
+from app.api.inbox import candidate_router as candidate_inbox_router, router as inbox_router
 
 # Create tables and add any columns introduced since the database was first created.
 run_additive_migrations(engine)
@@ -42,7 +43,8 @@ app.add_middleware(
 
 for router in (auth_router, jobs_router, candidates_router, assessments_router, pipeline_router,
                reviews_router, bias_router, audit_router, mcp_router, candidate_router,
-               learning_router, admin_router, dashboard_router, company_router):
+               learning_router, admin_router, dashboard_router, company_router,
+               inbox_router, candidate_inbox_router):
     app.include_router(router, prefix=settings.API_V1_STR)
 
 
