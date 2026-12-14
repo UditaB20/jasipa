@@ -25,14 +25,14 @@ export default function SettingsPage({ user }) {
 
   return (
     <div className="page page-narrow">
-      <PageHeader title="Settings" subtitle="Evaluation configuration and the health of the automated scoring." />
+      <PageHeader title="Settings" />
       <div className="stack">
         <Card title="Account">
           <dl className="kv"><dt>Name</dt><dd>{user.name}</dd><dt>Email</dt><dd>{user.email}</dd><dt>Company</dt><dd>{user.company_name || "—"}</dd>
             <dt>Role</dt><dd>{{ COMPANY_ADMIN: "Company admin: sees every application in the company", RECRUITER: "Recruiter: sees applications for jobs you own or are on the team of", REVIEWER: "Reviewer: reviews applications for jobs you are on the team of" }[user.company_role] || "HR"}</dd></dl>
         </Card>
 
-        <Card title="Panel summary" subtitle={`An optional LLM can rephrase the panel's computed facts into a summary. It never changes scores or routing.${user.is_platform_admin ? "" : " This applies to every company, so only a platform administrator can change it."}`}>
+        <Card title="Panel summary" subtitle={user.is_platform_admin ? undefined : "Only a platform administrator can change this."}>
           <div className="form-grid">
             <Field label="Summary writer">
               <select className="select" value={config.use_llm_synthesis ? "llm" : "template"} disabled={saving || !user.is_platform_admin} onChange={(e) => saveConfig({ use_llm_synthesis: e.target.value === "llm" })}>
@@ -62,7 +62,7 @@ export default function SettingsPage({ user }) {
           )}
         </Card>
 
-        <Card title="Expert review queue" subtitle="Answers that no automated strategy could score are sent here for a person to score." pad={!open.length}>
+        <Card title="Expert review queue" pad={!open.length}>
           {!open.length ? <p className="muted small">Nothing waiting.</p> : open.map((t) => (
             <div key={t.task_id} className="list-item">
               <div><div className="cell-title">{t.candidate_name || t.candidate_id}</div><div className="cell-sub">{t.reason} · {fmtDateTime(t.created_at)}</div></div>
@@ -73,7 +73,7 @@ export default function SettingsPage({ user }) {
           ))}
         </Card>
 
-        <Card title="ATS connector (MCP)" subtitle={`${mcp.tools.length} tools exposed to agents · protocol ${mcp.protocolVersion}. Recording a human decision is deliberately not exposed.`}>
+        <Card title="ATS connector (MCP)" subtitle={`${mcp.tools.length} tools exposed to agents · protocol ${mcp.protocolVersion}`}>
           <div className="chips">{mcp.tools.map((t) => <span key={t.name} className="chip mono" title={t.description}>{t.name}</span>)}</div>
         </Card>
       </div>

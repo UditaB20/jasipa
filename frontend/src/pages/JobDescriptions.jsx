@@ -21,7 +21,7 @@ export default function JobDescriptions() {
 
   return (
     <div className="page">
-      <PageHeader title="Jobs" subtitle="Each job has a versioned scoring rubric and a generated assessment that every applicant receives."
+      <PageHeader title="Jobs"
         actions={<button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={15} />New job</button>} />
       {jobs.length === 0 ? (
         <Card><EmptyState icon={Briefcase} title="No jobs yet" action={<button className="btn btn-primary" onClick={() => setCreating(true)}>Create a job</button>}>
@@ -139,7 +139,7 @@ function TeamEditor({ job }) {
     catch (err) { toast(err.message, "error"); } finally { setSaving(false); }
   };
   return (
-    <Card title="Who sees applications for this job" subtitle="Applications are routed only to this company. Inside it, the owner, the people on this team and company admins can see and decide on them." pad={false}>
+    <Card title="Who sees applications for this job" pad={false}>
       {company.members.filter((m) => m.is_active).map((m) => {
         const owner = team.owner?.user_id === m.user_id;
         const admin = m.role === "COMPANY_ADMIN";
@@ -214,7 +214,7 @@ function RubricEditor({ job, onSaved }) {
 
   return (
     <div className="stack">
-      <Card title={`Rubric v${rubric.version}`} subtitle="Saving creates a new version. New applicants get an assessment generated for it; current applicants keep the questions they were given.">
+      <Card title={`Rubric v${rubric.version}`}>
         <div className="stack">
           <div>
             <div className="section-title">How stages combine into the panel score</div>

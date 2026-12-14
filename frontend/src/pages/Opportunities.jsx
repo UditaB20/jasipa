@@ -13,7 +13,7 @@ export default function Opportunities({ profile, onChange }) {
   const [tab, setTab] = useState(profile.has_resume ? "recommended" : "all");
   return (
     <div className="page page-narrow">
-      <PageHeader title="Opportunities" subtitle="Open roles from every company on JASIPA. Each application goes only to that company's hiring team." />
+      <PageHeader title="Opportunities" />
       {!profile.has_resume && <div className="mb-16"><Alert tone="info" action={<a className="btn btn-secondary btn-sm" href="#/profile">Upload resume</a>}>Upload your resume to apply and to see how well you match each role.</Alert></div>}
       <Tabs active={tab} onChange={setTab} tabs={[{ id: "recommended", label: "Recommended for you" }, { id: "all", label: "All jobs" }, { id: "saved", label: "Saved" }]} />
       {tab === "recommended" ? <Recommended onChange={onChange} /> : <SearchJobs key={tab} savedOnly={tab === "saved"} onChange={onChange} />}
@@ -29,7 +29,6 @@ function Recommended({ onChange }) {
   if (!data.results.length) return <Card><EmptyState icon={Sparkles} title="No new recommendations">You have applied to every role that matches your resume. Check All jobs for more.</EmptyState></Card>;
   return (
     <div className="stack">
-      <Alert tone="info">{data.notice}</Alert>
       {data.results.map((job, i) => <JobCard key={job.jd_id} job={job} expanded={i === 0} onChanged={async () => { await reload(); await onChange(); }} />)}
     </div>
   );

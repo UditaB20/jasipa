@@ -89,7 +89,7 @@ function AssessmentsSection({ apps, selected, onChange }) {
   const done = async () => { await reload(); await onChange(); };
   return (
     <div className="page page-narrow">
-      <PageHeader title="Assessments" subtitle={`For ${data.job_title}. Every applicant to this role answers the same questions. Each part can be submitted once.`} />
+      <PageHeader title="Assessments" subtitle={`For ${data.job_title}`} />
       <div className="mb-16"><ApplicationPicker apps={apps} selected={selected} section="assessments" /></div>
       <div className="stack" key={data.candidate_id}>
         <AssessmentForm kind="technical" title="Technical assessment" part={data.technical} appId={data.candidate_id} onSubmitted={done} />

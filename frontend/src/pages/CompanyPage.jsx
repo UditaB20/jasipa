@@ -44,7 +44,7 @@ export default function CompanyPage({ user }) {
 
   return (
     <div className="page page-narrow">
-      <PageHeader title={company.name} subtitle="Your company workspace. Jobs, applications, audit entries and bias statistics here are never visible to other companies." />
+      <PageHeader title={company.name} />
       <div className="stack">
         <Card title="Members" subtitle={`${company.members.length} people`} pad={false}>
           {company.members.map((m) => (
@@ -71,7 +71,7 @@ export default function CompanyPage({ user }) {
         </Card>
 
         {isAdmin ? (
-          <Card title="Add a member" subtitle="They sign in with this email and temporary password.">
+          <Card title="Add a member">
             <form className="stack" onSubmit={add}>
               <div className="form-grid">
                 <Field label="Full name"><input className="input" value={form.name} onChange={set("name")} required minLength={2} /></Field>

@@ -73,7 +73,7 @@ export default function LearningPage({ user }) {
   const selected = eligible.find((c) => c.candidate_id === current.candidate_id);
   return (
     <div className="page">
-      <PageHeader title="Hiring outcomes" subtitle="Manager-reported results for approved hires, shown next to their evaluation scores. Outcomes never change rubrics or decisions automatically." />
+      <PageHeader title="Hiring outcomes" />
       <div className="grid grid-3 mb-24">
         <div className="card stat"><div className="stat-label">Outcomes recorded</div><div className="stat-value">{analytics.outcomes_recorded}</div><div className="stat-hint">{analytics.rated_outcomes} with a rating</div></div>
         <div className="card stat"><div className="stat-label">Average performance</div><div className="stat-value">{analytics.average_performance ?? "—"}<span className="small dim"> / 5</span></div><div className="stat-hint">Manager reported</div></div>
@@ -102,7 +102,7 @@ export default function LearningPage({ user }) {
           )}
         </Card>
 
-        <Card title="Record a check-in" subtitle="For candidates with a human APPROVE decision.">
+        <Card title="Record a check-in">
           {!eligible.length ? <p className="muted small">No approved candidates are waiting for an outcome.</p> : (
             <form onSubmit={submit} className="stack" noValidate>
               {serverError && <Alert tone="danger">{serverError}</Alert>}

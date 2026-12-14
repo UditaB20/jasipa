@@ -28,7 +28,7 @@ export default function AuditLogs() {
 
   return (
     <div className="page">
-      <PageHeader title="Audit log" subtitle="Append-only record of agent outputs, bias checks, configuration changes and human decisions. Each entry is hash-chained to the previous one."
+      <PageHeader title="Audit log"
         actions={<button className="btn btn-secondary" onClick={verify} disabled={verifying}>{verifying ? <Spinner /> : <ShieldCheck size={15} />}Verify integrity</button>} />
 
       {integrity && (
