@@ -2,11 +2,10 @@ import { useState } from "react";
 import { Bookmark, BookmarkCheck, Briefcase, ChevronDown, Search, Sparkles } from "lucide-react";
 import { applyCandidateJob, getOpportunities, getRecommendations, saveJob, unsaveJob } from "../services/api";
 import { formatSalary } from "../lib/format";
+import { JOB_TYPES as TYPES, WORK_MODES as MODES } from "../lib/jobOptions";
 import { Alert, Badge, Card, EmptyState, ErrorState, Field, PageHeader, PageLoading, Spinner, Tabs, initials, useAsync, useToast } from "../components/ui";
 
 const BAND_TONE = { STRONG: "success", GOOD: "accent", PARTIAL: "warning", STRETCH: "" };
-const MODES = { ONSITE: "On-site", HYBRID: "Hybrid", REMOTE: "Remote" };
-const TYPES = { FULL_TIME: "Full-time", PART_TIME: "Part-time", CONTRACT: "Contract", INTERNSHIP: "Internship" };
 const NO_FILTERS = { q: "", location: "", work_mode: "", employment_type: "", company_id: "", skill: "", max_experience: "", sort: "relevance" };
 
 export default function Opportunities({ profile, onChange }) {
