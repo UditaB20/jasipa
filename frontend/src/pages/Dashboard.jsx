@@ -1,4 +1,4 @@
-import { CheckCircle2, ArrowRight, Users } from "lucide-react";
+import { CheckCircle2, ArrowRight, Briefcase, Gavel, Scale, Users } from "lucide-react";
 import { getDashboard } from "../services/api";
 import { BiasBadge, Card, EmptyState, ErrorState, PageHeader, PageLoading, RecommendationBadge, fmtDate, fmtScore, useAsync } from "../components/ui";
 
@@ -10,16 +10,17 @@ export default function Dashboard() {
   const maxStage = Math.max(1, ...data.pipeline.map((s) => s.count));
   return (
     <div className="page">
-      <PageHeader title="Dashboard" subtitle="Where candidates are in the pipeline and which decisions are waiting on you." />
+      <PageHeader title="Dashboard" subtitle={`${data.company_name ? `${data.company_name}. ` : ""}Where candidates are in the pipeline and which decisions are waiting on you.`}
+        actions={<a className="btn btn-primary" href="#/jobs"><Briefcase size={15} />Manage jobs</a>} />
 
       <div className="grid grid-4 mb-24">
-        <Stat label="Candidates" value={data.total_candidates} hint="Across all open jobs" />
-        <Stat label="Awaiting your decision" value={data.awaiting_decision} hint="Panel and bias check complete" attention={data.awaiting_decision > 0} />
-        <Stat label="Open jobs" value={data.open_jobs} hint="With active rubrics" />
-        <Stat label="Bias checks needing attention" value={data.bias_attention} hint="Indicator or supported disparity" attention={data.bias_attention > 0} />
+        <Stat icon={Users} href="#/candidates" label="Candidates" value={data.total_candidates} hint="Across all open jobs" />
+        <Stat icon={Gavel} href="#/candidates?stage=awaiting" label="Awaiting your decision" value={data.awaiting_decision} hint="Panel and bias check complete" attention={data.awaiting_decision > 0} />
+        <Stat icon={Briefcase} href="#/jobs" label="Open jobs" value={data.open_jobs} hint="With active rubrics" />
+        <Stat icon={Scale} href="#/bias" label="Bias checks to review" value={data.bias_attention} hint="Indicator or supported disparity" attention={data.bias_attention > 0} />
       </div>
 
-      <Card title="Pipeline" pad={false} className="mb-24">
+      <Card title="Pipeline" subtitle="Applications at each step, across the jobs you can see." pad={false} className="mb-24">
         <div className="funnel">
           {data.pipeline.map((stage) => (
             <div key={stage.label} className="funnel-step">
@@ -71,12 +72,12 @@ export default function Dashboard() {
   );
 }
 
-function Stat({ label, value, hint, attention }) {
+function Stat({ icon: Icon, href, label, value, hint, attention }) {
   return (
-    <div className={`card stat ${attention ? "attention" : ""}`}>
-      <div className="stat-label">{label}</div>
+    <a href={href} className={`card stat ${attention ? "attention" : ""}`}>
+      <div className="stat-label">{Icon && <span className="stat-icon"><Icon size={15} /></span>}{label}</div>
       <div className="stat-value">{value}</div>
       <div className="stat-hint">{hint}</div>
-    </div>
+    </a>
   );
 }

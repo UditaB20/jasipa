@@ -48,7 +48,7 @@ export default function CompanyPage({ user }) {
       <div className="stack">
         <Card title="Members" subtitle={`${company.members.length} people`} pad={false}>
           {company.members.map((m) => (
-            <div key={m.user_id} className="list-item">
+            <div key={m.user_id} className="list-item member-row">
               <div>
                 <div className="cell-title">{m.name}{m.user_id === user.user_id && <span className="dim"> (you)</span>}</div>
                 <div className="cell-sub">{m.email} · owns {m.owned_jobs} job{m.owned_jobs === 1 ? "" : "s"}</div>

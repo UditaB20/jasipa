@@ -67,9 +67,9 @@ export default function ApplicationStatus({ appId }) {
 
       <Card title="Activity" pad={false}>
         {data.events.map((e, i) => (
-          <div key={`${e.stage}-${i}`} className="list-item">
+          <div key={`${e.stage}-${i}`} className="list-item activity-item">
             <div><div className="cell-title">{e.title}</div><div className="cell-sub" style={{ whiteSpace: "pre-wrap" }}>{e.message}</div></div>
-            <span className="xs dim">{fmtDateTime(e.at)}</span>
+            <span className="xs dim nowrap">{fmtDateTime(e.at)}</span>
           </div>
         ))}
       </Card>

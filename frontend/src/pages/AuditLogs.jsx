@@ -39,8 +39,8 @@ export default function AuditLogs() {
         </div>
       )}
 
-      <div className="row wrap mb-16">
-        <div className="input-icon" style={{ flex: "1 1 260px" }}><Search size={15} />
+      <div className="filters">
+        <div className="input-icon"><Search size={15} />
           <input className="input" placeholder="Search events, agents or candidate IDs" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search audit log" /></div>
         <select className="select" style={{ width: 220 }} value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Filter by stage">
           <option value="">All stages</option>{stages.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ").toLowerCase()}</option>)}
@@ -51,13 +51,13 @@ export default function AuditLogs() {
         {visible.length === 0 ? <EmptyState icon={History} title="No matching entries" /> : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th className="right">#</th><th>When</th><th>Event</th><th className="hide-sm">Actor</th><th className="hide-sm">Candidate</th></tr></thead>
+              <thead><tr><th className="right hide-sm">#</th><th className="hide-sm">When</th><th>Event</th><th className="hide-sm">Actor</th><th className="hide-sm">Candidate</th></tr></thead>
               <tbody>
                 {visible.map((l) => (
                   <tr key={l.log_id} className="clickable" onClick={() => setSelected(l)}>
-                    <td className="right num dim">{l.seq ?? "—"}</td>
-                    <td className="nowrap muted">{fmtDateTime(l.timestamp)}</td>
-                    <td><div className="cell-title">{l.event}</div><div className="cell-sub">{l.stage.replace(/_/g, " ").toLowerCase()}</div></td>
+                    <td className="right num dim hide-sm">{l.seq ?? "—"}</td>
+                    <td className="nowrap muted hide-sm">{fmtDateTime(l.timestamp)}</td>
+                    <td><div className="cell-title">{l.event}</div><div className="cell-sub">{l.stage.replace(/_/g, " ").toLowerCase()}<span className="show-sm">#{l.seq ?? "—"} · {fmtDateTime(l.timestamp)}</span></div></td>
                     <td className="hide-sm muted">{l.agent}</td>
                     <td className="hide-sm">{l.candidate_id ? <a href={`#/candidates/${l.candidate_id}`} onClick={(e) => e.stopPropagation()} className="mono xs nowrap">{l.candidate_id}</a> : <span className="dim">—</span>}</td>
                   </tr>

@@ -13,6 +13,11 @@ export default function JobDescriptions() {
   if (loading && !jobs) return <PageLoading />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const job = jobs.find((j) => j.jd_id === selected);
+  const pick = (id) => {
+    setSelected(id);
+    // On phones the detail sits below the list; bring it into view.
+    if (window.matchMedia?.("(max-width: 860px)").matches) setTimeout(() => document.getElementById("job-detail")?.scrollIntoView({ behavior: "smooth" }), 0);
+  };
 
   return (
     <div className="page">
@@ -26,14 +31,14 @@ export default function JobDescriptions() {
         <div className="master-detail">
           <Card pad={false}>
             {jobs.map((j) => (
-              <div key={j.jd_id} className={`list-item clickable ${j.jd_id === selected ? "selected" : ""}`} onClick={() => setSelected(j.jd_id)}
-                role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSelected(j.jd_id)}>
+              <div key={j.jd_id} className={`list-item clickable ${j.jd_id === selected ? "selected" : ""}`} onClick={() => pick(j.jd_id)}
+                role="button" tabIndex={0} aria-pressed={j.jd_id === selected} onKeyDown={(e) => e.key === "Enter" && pick(j.jd_id)}>
                 <div><div className="cell-title">{j.title}</div><div className="cell-sub">{j.department} · rubric v{j.rubric_version}</div></div>
                 {j.status === "CLOSED" && <Badge>Closed</Badge>}
               </div>
             ))}
           </Card>
-          {job && <JobDetail key={job.jd_id} job={job} onChanged={reload} />}
+          <div id="job-detail" style={{ scrollMarginTop: 72 }}>{job && <JobDetail key={job.jd_id} job={job} onChanged={reload} />}</div>
         </div>
       )}
       {creating && <CreateJobDrawer onClose={() => setCreating(false)} onCreated={async (j) => { setCreating(false); await reload(); setSelected(j.jd_id); }} />}
@@ -53,10 +58,14 @@ function JobDetail({ job, onChanged }) {
   };
   return (
     <div>
-      <Card actions={<div className="row"><Badge tone={closed ? "neutral" : "success"}>{closed ? "Closed" : "Open"}</Badge>
-        <button className="btn btn-secondary btn-sm" onClick={toggle} disabled={busy}>{busy && <Spinner />}{closed ? "Reopen" : "Close job"}</button></div>}>
-        <h2 style={{ fontSize: 18 }}>{job.title}</h2>
-        <p className="small dim mt-4">{job.department} · {job.min_experience}+ years · created {fmtDate(job.created_at)}</p>
+      <Card>
+        <div className="row-between" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+            <div className="row wrap" style={{ gap: 10 }}><h2 style={{ fontSize: 19, letterSpacing: "-0.02em" }}>{job.title}</h2><Badge tone={closed ? "" : "success"} dot>{closed ? "Closed" : "Open"}</Badge></div>
+            <p className="small dim mt-4">{job.department} · {job.min_experience}+ years · created {fmtDate(job.created_at)}</p>
+          </div>
+          <button className="btn btn-secondary btn-sm" onClick={toggle} disabled={busy}>{busy && <Spinner />}{closed ? "Reopen job" : "Close job"}</button>
+        </div>
       </Card>
       <div className="mt-16">
         <Tabs active={tab} onChange={setTab} tabs={[{ id: "overview", label: "Overview" }, { id: "pipeline", label: "Pipeline" }, { id: "team", label: "Hiring team" }, { id: "rubric", label: "Scoring rubric" }, { id: "assessment", label: "Assessment" }]} />

@@ -1,5 +1,5 @@
 import { describe, expect, vi, beforeEach } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, within } from "@testing-library/react";
 import { tc } from "./test/tc";
 
 vi.mock("./services/api", () => ({
@@ -25,7 +25,7 @@ describe("App shell", () => {
     localStorage.setItem("user", JSON.stringify({ role: "HR", name: "Sarah Connor", email: "hr@jasipa.ai" }));
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Candidates/ })).toHaveTextContent("2");
+    expect(within(screen.getByRole("navigation")).getByRole("link", { name: /Candidates/ })).toHaveTextContent("2");
   });
   tc("Session – expired token", "stored token whose exp is in the past", "sign-in page shown", () => {
     localStorage.setItem("token", token(Date.now() / 1000 - 10));
@@ -40,7 +40,7 @@ describe("App shell", () => {
     await screen.findByRole("heading", { name: "Dashboard" });
     await act(async () => { window.location.hash = "/candidates"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
     expect(await screen.findByRole("heading", { name: "Candidates" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Candidates/ })).toHaveAttribute("aria-current", "page");
+    expect(within(screen.getByRole("navigation")).getByRole("link", { name: /Candidates/ })).toHaveAttribute("aria-current", "page");
   });
   tc("Session – expiry during use", "API signals jasipa:session-expired", "user returned to sign-in with an expiry message", async () => {
     localStorage.setItem("token", token(Date.now() / 1000 + 3600));
