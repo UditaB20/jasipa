@@ -51,6 +51,20 @@ Candidates browse every open role across companies on **Opportunities**. They ca
 
 Each role shows the candidate's fit (Strong, Good, Partial or Stretch, with a 0–100 score) and **why**: the required and preferred skills their resume shows, the skill gaps, and whether their stated experience meets the minimum. The **Recommended for you** feed ranks roles they have not applied to by that fit. Fit uses the same deterministic matcher the Resume-Screener falls back to (`app/services/job_matching.py`), so it is instant, needs no LLM and is cached per resume and job version. It is guidance for the candidate only: it is not stored on applications, not shown to recruiters and not used in screening or decisions. HR sets location, work mode, job type and salary range when creating a job (`PATCH /api/jobs/{id}/details` to change them); these never affect scoring.
 
+## Transparent application pipeline
+
+Every stage change on an application, wherever it happens in the pipeline, is recorded as a timestamped, plain-language event (`application_events`). For each application, a candidate's **My applications** page shows:
+
+* each step with the time it was reached
+* the current status and what happens next
+* the hiring team's optional message when a decision is final
+* resume-evidence feedback after the decision: which requirements their resume showed and which it did not
+* how the application is handled: the same assessment as every applicant, a fairness check, a human decision, and the number of tamper-evident audit entries
+
+The page refreshes itself while it is open. Candidates never see scores, rankings, cohort data or reviewer notes.
+
+Recruiters get a **Pipeline** tab on each job. It shows applicants by step, pre-ranked by the panel's merged score (or the screening score before the panel runs), with the panel recommendation, bias-check status, two-reviewer flag and time in stage. It only lists applicants the user is allowed to see.
+
 ## Candidate Evaluation & Swarm Overview
 
 <p align="center">

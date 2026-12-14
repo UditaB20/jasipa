@@ -358,6 +358,7 @@ export function BiasCheckCard({ bias }) {
 function DecisionTab({ c, panel, bias, status, reviews, onDone }) {
   const toast = useToast();
   const [notes, setNotes] = useState("");
+  const [message, setMessage] = useState("");
   const [choice, setChoice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -369,9 +370,11 @@ function DecisionTab({ c, panel, bias, status, reviews, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await submitDecision({ candidate_id: c.candidate_id, decision: choice, notes: notes.trim(), decision_id: status.decision_id });
+      const res = await submitDecision({ candidate_id: c.candidate_id, decision: choice, notes: notes.trim(), decision_id: status.decision_id,
+        candidate_message: message.trim() || undefined });
       toast(res.outcome === "FINAL" ? "Decision recorded." : res.outcome === "AWAITING_SECOND_REVIEWER" ? "Sign-off recorded. A second reviewer must confirm." : "Sign-off recorded. Reviewers disagree; another reviewer must agree with one decision.");
       setNotes("");
+      setMessage("");
       setChoice(null);
       await onDone();
     } catch (err) {
@@ -409,6 +412,9 @@ function DecisionTab({ c, panel, bias, status, reviews, onDone }) {
             </div>
             <Field label="Reason for the decision" hint="Refer to job-related evidence. Stored with the panel decision and bias check.">
               <textarea className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} />
+            </Field>
+            <Field label="Message to the candidate (optional)" hint="Shown to the candidate with the outcome once the decision is final. Your reason above stays internal.">
+              <textarea className="textarea" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} />
             </Field>
             {error && <div className="field-error">{error}</div>}
             <div className="row" style={{ justifyContent: "flex-end" }}>

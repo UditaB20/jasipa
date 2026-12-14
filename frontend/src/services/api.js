@@ -67,6 +67,7 @@ export const getRubricVersions = (id) => request(`/jobs/${id}/rubrics`);
 export const updateJobRubric = (id, data) => request(`/jobs/${id}/rubric`, { method: "PUT", body: data });
 export const getJobTeam = (id) => request(`/jobs/${id}/team`);
 export const updateJobTeam = (id, data) => request(`/jobs/${id}/team`, { method: "PUT", body: data });
+export const getJobPipeline = (id) => request(`/jobs/${id}/pipeline`);
 export const updateJobDetails = (id, data) => request(`/jobs/${id}/details`, { method: "PATCH", body: data });
 export const updateJobStatus = (id, status) => request(`/jobs/${id}/status`, { method: "PATCH", body: { status } });
 export const getQuestionSet = (jdId) => request(`/assessments/questions/${jdId}`);
@@ -129,4 +130,5 @@ export const getCandidateAssessments = (appId) => request(`/candidate/assessment
 export const runSampleTests = (question_id, code, appId) => post(`/candidate/assessments/run-code${appQuery(appId)}`, { question_id, code });
 export const submitCandidateTechnical = (answers, appId) => post(`/candidate/submit-technical${appQuery(appId)}`, { answers });
 export const submitCandidateBehavioral = (answers, appId) => post(`/candidate/submit-behavioral${appQuery(appId)}`, { answers });
+export const getApplicationStatus = (appId) => request(`/candidate/applications/${encodeURIComponent(appId)}/status`);
 export const getCandidateTimeline = (appId) => request(`/candidate/timeline${appQuery(appId)}`);

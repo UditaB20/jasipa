@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Briefcase, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { createJob, getCompany, getJobRubric, getJobTeam, getJobs, getQuestionSet, getRubricVersions, regenerateQuestionSet, updateJobRubric, updateJobStatus, updateJobTeam } from "../services/api";
+import { createJob, getCompany, getJobPipeline, getJobRubric, getJobTeam, getJobs, getQuestionSet, getRubricVersions, regenerateQuestionSet, updateJobRubric, updateJobStatus, updateJobTeam } from "../services/api";
 import { formatSalary } from "../lib/format";
-import { Alert, Badge, Card, Drawer, EmptyState, ErrorState, Field, LoadingBlock, PageHeader, PageLoading, Spinner, Tabs, fmtDate, fmtDateTime, useAsync, useToast } from "../components/ui";
+import { Alert, Badge, BiasBadge, Card, Drawer, EmptyState, ErrorState, Field, LoadingBlock, PageHeader, PageLoading, RecommendationBadge, Spinner, Tabs, fmtDate, fmtDateTime, useAsync, useToast } from "../components/ui";
 
 export default function JobDescriptions() {
   const { data: jobs, loading, error, reload } = useAsync(getJobs, []);
@@ -59,8 +59,9 @@ function JobDetail({ job, onChanged }) {
         <p className="small dim mt-4">{job.department} · {job.min_experience}+ years · created {fmtDate(job.created_at)}</p>
       </Card>
       <div className="mt-16">
-        <Tabs active={tab} onChange={setTab} tabs={[{ id: "overview", label: "Overview" }, { id: "team", label: "Hiring team" }, { id: "rubric", label: "Scoring rubric" }, { id: "assessment", label: "Assessment" }]} />
+        <Tabs active={tab} onChange={setTab} tabs={[{ id: "overview", label: "Overview" }, { id: "pipeline", label: "Pipeline" }, { id: "team", label: "Hiring team" }, { id: "rubric", label: "Scoring rubric" }, { id: "assessment", label: "Assessment" }]} />
         {tab === "team" && <TeamEditor job={job} />}
+        {tab === "pipeline" && <PipelineBoard job={job} />}
         {tab === "overview" && (
           <Card>
             <p className="small" style={{ whiteSpace: "pre-wrap" }}>{job.description}</p>
@@ -75,6 +76,38 @@ function JobDetail({ job, onChanged }) {
         )}
         {tab === "rubric" && <RubricEditor job={job} onSaved={onChanged} />}
         {tab === "assessment" && <AssessmentPreview job={job} />}
+      </div>
+    </div>
+  );
+}
+
+function PipelineBoard({ job }) {
+  const { data, loading, error, reload } = useAsync(() => getJobPipeline(job.jd_id), [job.jd_id]);
+  if (loading && !data) return <Card><LoadingBlock /></Card>;
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  return (
+    <div className="stack">
+      <p className="xs dim">{data.total} applicant{data.total === 1 ? "" : "s"} you can see. {data.ranking_note}</p>
+      <div className="pipeline-board">
+        {data.columns.map((col) => (
+          <section key={col.key} className="pipeline-col" aria-label={col.label}>
+            <h3><span>{col.label}</span><span className="dim">{col.count}</span></h3>
+            {col.applicants.map((a, i) => (
+              <a key={a.candidate_id} className="pipeline-card" href={`#/candidates/${a.candidate_id}`}>
+                <div className="row-between"><span className="small" style={{ fontWeight: 600 }}>{i + 1}. {a.name}</span>
+                  {a.rank_score != null && <span className="xs num" title={a.rank_basis === "panel" ? "Panel merged score" : "Resume screening score"}>{Math.round(a.rank_score)}</span>}</div>
+                <div className="row wrap mt-4" style={{ gap: 4 }}>
+                  {a.recommendation && <RecommendationBadge value={a.recommendation} />}
+                  {a.bias_flag_status && <BiasBadge value={a.bias_flag_status} />}
+                  {a.requires_two_reviewers && <Badge tone="warning">2 reviewers</Badge>}
+                  {a.decision && <Badge tone={a.decision === "APPROVE" ? "success" : ""}>{a.decision === "APPROVE" ? "Approved" : "Not proceeding"}</Badge>}
+                </div>
+                <div className="xs dim mt-4">{a.days_in_stage != null ? `${a.days_in_stage}d in stage` : ""}{a.missing_requirements?.length ? ` · missing ${a.missing_requirements.slice(0, 2).join(", ")}` : ""}</div>
+              </a>
+            ))}
+            {!col.count && <span className="xs dim" style={{ padding: 4 }}>None</span>}
+          </section>
+        ))}
       </div>
     </div>
   );

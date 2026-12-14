@@ -9,6 +9,8 @@ class HumanReviewCreate(BaseModel):
     notes: str = Field(min_length=10, max_length=4000)
     # The decision is bound to a specific panel decision and its bias check; defaults to the latest.
     decision_id: Optional[str] = None
+    # Optional note shown to the candidate with the outcome (reviewer notes stay internal).
+    candidate_message: Optional[str] = Field(None, max_length=2000)
 
 
 class HumanReviewResponse(BaseModel):

@@ -289,3 +289,14 @@ def update_job_details(jd_id: str, payload: JobDetailsUpdate, current_user: dict
     log_event(db, stage="JD_DETAILS_UPDATED", event=f"Listing details updated for {jd.title}", agent=f"HR ({current_user['name']})",
               input_reference={"jd_id": jd.jd_id, **changes}, model_name="n/a")
     return jd
+
+
+@router.get("/{jd_id}/pipeline")
+def get_job_pipeline(jd_id: str, current_user: dict = Depends(require_hr), db: Session = Depends(get_db)):
+    """Applicants for this job by step, pre-ranked. Only the job's owner, hiring team and company admins see applicants."""
+    from app.database.models import Candidate
+    from app.services.access import visible_candidates
+    from app.services.application_status import job_pipeline
+    jd = get_job(db, current_user, jd_id)
+    candidates = visible_candidates(db, current_user).filter(Candidate.target_jd_id == jd.jd_id).all()
+    return job_pipeline(db, jd, candidates)

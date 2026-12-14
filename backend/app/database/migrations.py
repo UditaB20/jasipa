@@ -13,6 +13,7 @@ from app.database.session import Base
 def run_additive_migrations(engine: Engine) -> list[str]:
     # Import models so every table is registered on Base.metadata before create_all.
     from app.database import models  # noqa: F401
+    from app.services import application_status  # noqa: F401  (registers the stage-change event listener)
 
     Base.metadata.create_all(bind=engine)
     inspector = inspect(engine)

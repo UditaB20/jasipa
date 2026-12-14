@@ -18,6 +18,7 @@ from app.database.session import get_db
 from app.mcp.tools import ATSTools
 from app.schemas.review import HumanReviewCreate
 from app.services.access import get_candidate
+from app.services.application_status import record_decision_event
 from app.services.audit_service import log_event
 
 router = APIRouter(prefix="/reviews", tags=["Human Decisions"])
@@ -103,4 +104,6 @@ def submit_human_decision(payload: HumanReviewCreate, current_user: dict = Depen
                                "bias_flag_status": bias.flag_status, "bias_reason": bias.reason, "notes": notes},
               output={"decision": payload.decision, "is_final": is_final, "outcome": outcome, "stage": cand.current_stage},
               rubric_version=panel.rubric_version, model_name="n/a")
+    if is_final:
+        record_decision_event(db, cand, payload.decision, (payload.candidate_message or "").strip() or None)
     return {"review": saved, "outcome": outcome, "status": decision_status(db, cand)}
