@@ -242,6 +242,9 @@ def _validate_llm_questions(data: Dict[str, Any], verify_code: bool = True) -> T
                     t["hidden"] = True
             if verify_code:
                 check = run_python_tests(solution, fn, tests)
+                if check["status"] == "SANDBOX_ERROR":
+                    notes.append(f"Dropped coding challenge for {skill}: the code sandbox is unavailable ({check.get('error')}).")
+                    continue
                 if check["status"] != "OK" or check["passed"] != check["total"]:
                     notes.append(f"Dropped coding challenge for {skill}: reference solution failed its own tests.")
                     continue

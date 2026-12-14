@@ -176,3 +176,31 @@ def test_dataset_jobs_have_cached_question_sets(db):
     for jd in db.query(JobDescription).filter(JobDescription.jd_id.like("JD-KAG-%")).all():
         qs = db.query(QuestionSet).filter(QuestionSet.jd_id == jd.jd_id).first()
         assert qs and qs.technical_questions and len(qs.behavioral_questions) == 4
+
+
+def test_regenerate_survives_unavailable_code_sandbox(client, hr_headers, software_job):
+    """Feature: Assessment regeneration – Gemini coding item on a machine where the sandbox cannot start
+    (regression for 'Assessment generation failed: ValueError' on Windows)
+    Input: LLM returns a coding challenge; subprocess.run raises ValueError as on Windows (preexec_fn unsupported)
+    Expected: 200; the unverifiable LLM coding item is dropped with a note and the verified bank challenge is used"""
+    jd_id = software_job["jd_id"]
+    client.get(f"/api/assessments/questions/{jd_id}", headers=hr_headers)
+    llm_payload = {"technical_questions": [
+        {"type": "scenario", "competency_or_skill": "SQL", "prompt": "How would you design the reporting schema for billing?"},
+        {"type": "coding", "competency_or_skill": "Python", "prompt": "Add two numbers", "coding": {
+            "function_name": "add", "reference_solution": "def add(a, b):\n    return a + b",
+            "tests": [{"args": [1, 2], "expected": 3}, {"args": [0, 0], "expected": 0}, {"args": [2, 2], "expected": 4}]}},
+    ], "behavioral_questions": []}
+    with patch("app.agents.question_generator.settings") as fake, \
+         patch("app.agents.llm_factory.LLMService.call_llm", return_value=llm_payload), \
+         patch("app.agents.base_agent.StrategyChain._record_attempt"), \
+         patch("app.services.code_sandbox.subprocess.run",
+               side_effect=ValueError("preexec_fn is not supported on Windows platforms")):
+        fake.LLM_PROVIDER, fake.GEMINI_API_KEY = "gemini", "key"
+        response = client.post(f"/api/assessments/questions/{jd_id}/regenerate", headers=hr_headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["generator"] == "llm+template"
+    assert any("sandbox is unavailable" in note for note in body["generation_notes"])
+    coding = [q for q in body["technical_questions"] if q["type"] == "coding"]
+    assert len(coding) == 1 and coding[0]["coding"]["function_name"] != "add"

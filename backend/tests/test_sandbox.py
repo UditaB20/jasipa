@@ -143,3 +143,46 @@ def test_every_bank_reference_solution_passes_its_tests(challenge):
     Expected: all of its visible and hidden tests pass in the sandbox"""
     result = run_python_tests(challenge["reference_solution"], challenge["function_name"], challenge["tests"])
     assert result["status"] == "OK" and result["passed"] == result["total"], result
+
+
+def test_sandbox_start_failure_is_reported_not_raised():
+    """Feature: Code sandbox – platform failure (regression for 'Assessment generation failed: ValueError')
+    Input: subprocess.run raising ValueError, as Python on Windows does for preexec_fn
+    Expected: status SANDBOX_ERROR with the reason; no exception escapes"""
+    from unittest.mock import patch
+    with patch("app.services.code_sandbox.subprocess.run",
+               side_effect=ValueError("preexec_fn is not supported on Windows platforms")):
+        result = run("def total(xs):\n    return sum(xs)")
+    assert result["status"] == "SANDBOX_ERROR" and "preexec_fn" in result["error"]
+
+
+def test_windows_launch_skips_preexec_fn_and_keeps_systemroot():
+    """Feature: Code sandbox – Windows compatibility
+    Input: run_python_tests with the platform reported as non-POSIX
+    Expected: no preexec_fn (unsupported on Windows), SYSTEMROOT passed so the child interpreter can start"""
+    from unittest.mock import patch
+    import subprocess
+    with patch("app.services.code_sandbox.IS_POSIX", False), \
+         patch("app.services.code_sandbox.subprocess.run",
+               return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")) as fake_run:
+        run("def total(xs):\n    return sum(xs)")
+    kwargs = fake_run.call_args.kwargs
+    assert kwargs["preexec_fn"] is None and "SYSTEMROOT" in kwargs["env"]
+
+
+def test_harness_runs_where_signal_timers_do_not_exist():
+    """Feature: Code sandbox – harness portability
+    Input: the harness started in an interpreter without signal.setitimer/SIGALRM (as on Windows)
+    Expected: the solution still runs and every test result is reported"""
+    import json
+    import subprocess
+    import sys
+    from app.services.code_sandbox import HARNESS, RESULT_MARKER
+    no_timers = "import signal\ndel signal.setitimer, signal.SIGALRM\n"
+    payload = json.dumps({"code": "def total(xs):\n    return sum(xs)", "function_name": "total",
+                          "per_test_seconds": 1.0, "inputs": [[[1, 2, 3]], [[]]]})
+    proc = subprocess.run([sys.executable, "-I", "-S", "-c", no_timers + HARNESS], input=payload,
+                          capture_output=True, text=True, timeout=20)
+    line = next(l for l in proc.stdout.splitlines() if l.startswith(RESULT_MARKER))
+    raw = json.loads(line[len(RESULT_MARKER):])
+    assert raw["status"] == "OK" and [r["actual"] for r in raw["results"]] == [6, 0], proc.stderr
