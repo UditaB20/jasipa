@@ -21,6 +21,7 @@ from app.services.resume_parser import ordered_sections
 from app.services.tenancy import copy_resume
 from app.database.session import get_db
 from app.schemas.assessment import AnswerItem
+from app.schemas.job import EMPLOYMENT_TYPES, JOB_LOCATIONS, WORK_MODES
 from app.services.assessment_service import find_question, question_set_for_candidate, sanitize_questions_for_candidate, submit_assessment
 from app.services.audit_service import log_event
 from app.services.code_sandbox import candidate_view, run_python_tests
@@ -302,12 +303,13 @@ def search_opportunities(q: Optional[str] = Query(None, max_length=200), locatio
     elif sort == "salary":
         results.sort(key=lambda r: -(r["salary_max"] or r["salary_min"] or 0))
     facets = {
-        "locations": sorted({j.location for j in all_jobs if j.location}),
+        "locations": JOB_LOCATIONS + sorted({j.location for j in all_jobs if j.location}
+                                             - set(JOB_LOCATIONS), key=str.lower),
         "companies": sorted(({"company_id": c.company_id, "name": c.name} for c in companies.values()
                              if any(j.company_id == c.company_id for j in all_jobs)), key=lambda c: c["name"]),
         "skills": sorted({s for j in all_jobs for s in (j.required_skills or [])}, key=str.lower),
-        "work_modes": sorted({j.work_mode for j in all_jobs if j.work_mode}),
-        "employment_types": sorted({j.employment_type for j in all_jobs if j.employment_type}),
+        "work_modes": WORK_MODES,
+        "employment_types": EMPLOYMENT_TYPES,
     }
     return {"total": len(results), "open_jobs": len(all_jobs), "saved_count": len(saved), "results": results,
             "facets": facets, "has_resume": bool(profile.resume_text)}

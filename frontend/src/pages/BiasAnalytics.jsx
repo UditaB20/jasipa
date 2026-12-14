@@ -15,7 +15,7 @@ export default function BiasAnalytics() {
 
   return (
     <div className="page">
-      <PageHeader title="Bias monitor" subtitle="Selection rates by monitoring cohort, at the AI recommendation stage and in final human decisions. Results inform reviewers; they never change scores or decisions." />
+      <PageHeader title="Bias monitor" />
 
       <Tabs active={stage} onChange={setStage} tabs={[
         { id: "ai_recommendation", label: "AI panel recommendations", badge: BIAS[data.ai_recommendation.overall_status]?.label, badgeTone: BIAS[data.ai_recommendation.overall_status]?.tone },

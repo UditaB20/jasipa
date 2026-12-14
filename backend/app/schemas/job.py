@@ -39,6 +39,12 @@ class JobDescriptionBase(BaseModel):
 
 WorkMode = Literal["ONSITE", "HYBRID", "REMOTE"]
 EmploymentType = Literal["FULL_TIME", "PART_TIME", "CONTRACT", "INTERNSHIP"]
+# Filter and form options. Keep in step with frontend/src/lib/jobOptions.js.
+WORK_MODES = ["REMOTE", "HYBRID", "ONSITE"]
+EMPLOYMENT_TYPES = ["FULL_TIME", "PART_TIME", "CONTRACT", "INTERNSHIP"]
+JOB_LOCATIONS = ["Bengaluru", "Hyderabad", "Pune", "Mumbai", "Chennai", "Delhi NCR", "Kolkata", "Ahmedabad", "Kochi"]
+# Given to jobs that were created before these fields existed.
+DEFAULT_LISTING = {"location": "Bengaluru", "work_mode": "ONSITE", "employment_type": "FULL_TIME"}
 
 
 class JobDiscoveryFields(BaseModel):

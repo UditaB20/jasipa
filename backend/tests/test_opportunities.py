@@ -107,3 +107,38 @@ def test_hr_sets_listing_details(client, hr_headers):
     headers = candidate_with(client)
     listed = next(r for r in client.get("/api/candidate/opportunities", headers=headers).json()["results"] if r["jd_id"] == job["jd_id"])
     assert listed["employment_type"] == "CONTRACT" and listed["salary_max"] == 700000
+
+
+def test_filter_options_are_never_empty(client):
+    """Feature: Opportunities hub – filter options
+    Input: candidate opens the hub
+    Expected: work mode, job type and location offer the full fixed lists, whatever the open jobs use"""
+    headers = candidate_with(client)
+    facets = client.get("/api/candidate/opportunities", headers=headers).json()["facets"]
+    assert facets["work_modes"] == ["REMOTE", "HYBRID", "ONSITE"]
+    assert facets["employment_types"] == ["FULL_TIME", "PART_TIME", "CONTRACT", "INTERNSHIP"]
+    assert facets["locations"][:9] == ["Bengaluru", "Hyderabad", "Pune", "Mumbai", "Chennai", "Delhi NCR", "Kolkata", "Ahmedabad", "Kochi"]
+    assert "Remote" not in facets["locations"]
+
+
+def test_existing_jobs_get_listing_fields_backfilled(db):
+    """Feature: listing backfill for jobs created before location, work mode and job type existed
+    Input: a job with none of the three, a dataset job with none, and a job whose location says Remote
+    Expected: defaults, the dataset category's listing, and Remote moved to work mode; values already set are kept"""
+    from app.database.models import JobDescription
+    from app.services.tenancy import backfill_job_listings
+    base = dict(rubric_version="1.0", department="X", description="d", required_skills=["SQL"], min_experience=0)
+    try:
+        db.add_all([JobDescription(jd_id="JD-OLD", title="Old", **base),
+                    JobDescription(jd_id="JD-REM", title="Remote one", location="Remote", employment_type="CONTRACT", **base)])
+        finance = db.get(JobDescription, "JD-KAG-FINANCE") or JobDescription(jd_id="JD-KAG-FINANCE", title="Finance", **base)
+        finance.location = finance.work_mode = finance.employment_type = None
+        db.add(finance)
+        db.flush()
+        assert backfill_job_listings(db) >= 3
+        get = lambda i: db.get(JobDescription, i)
+        assert (get("JD-OLD").location, get("JD-OLD").work_mode, get("JD-OLD").employment_type) == ("Bengaluru", "ONSITE", "FULL_TIME")
+        assert (get("JD-KAG-FINANCE").location, get("JD-KAG-FINANCE").work_mode) == ("Mumbai", "HYBRID")
+        assert (get("JD-REM").location, get("JD-REM").work_mode, get("JD-REM").employment_type) == ("Bengaluru", "REMOTE", "CONTRACT")
+    finally:
+        db.rollback()

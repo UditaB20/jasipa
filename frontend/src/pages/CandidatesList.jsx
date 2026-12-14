@@ -38,7 +38,7 @@ export default function CandidatesList({ initialFilter = "" }) {
 
   return (
     <div className="page">
-      <PageHeader title="Candidates" subtitle="Kaggle dataset records, applicants from the candidate portal, and resumes uploaded by your team."
+      <PageHeader title="Candidates"
         actions={<button className="btn btn-primary" onClick={() => setAdding(true)}><UserPlus size={15} />Add candidate</button>} />
 
       <div className="filters">

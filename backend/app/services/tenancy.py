@@ -138,6 +138,29 @@ def copy_resume(db: Session, source, target: Candidate) -> None:
             pass
 
 
+def backfill_job_listings(db: Session) -> int:
+    """Fill in location, work mode and job type on jobs created before those fields existed, so filters find them."""
+    from app.schemas.job import DEFAULT_LISTING
+    from app.services.dataset_import import CATEGORY_LISTINGS
+    updated = 0
+    for jd in db.query(JobDescription).all():
+        if jd.location and jd.location.strip().lower() == "remote":  # Remote is a work mode, not a place.
+            jd.location, jd.work_mode = None, "REMOTE"
+        listing = DEFAULT_LISTING
+        if jd.jd_id.startswith("JD-KAG-"):
+            category = CATEGORY_LISTINGS.get(jd.jd_id[len("JD-KAG-"):].replace("_", "-"))
+            if category:
+                listing = dict(zip(("location", "work_mode", "employment_type"), category[:3]))
+        changed = False
+        for field, value in listing.items():
+            if not getattr(jd, field):
+                setattr(jd, field, value)
+                changed = True
+        updated += changed
+    db.flush()
+    return updated
+
+
 def ensure_tenancy(db: Session) -> Dict[str, int]:
     """Idempotent: creates the default workspace and users, then backfills records that predate workspaces."""
     stats = {"companies": 0, "users": 0, "jobs": 0, "candidates": 0, "profiles": 0}
@@ -155,6 +178,8 @@ def ensure_tenancy(db: Session) -> Dict[str, int]:
     for jd in db.query(JobDescription).filter(JobDescription.company_id.is_(None)).all():
         assign_job(db, jd, company, owner, whole_company_team=True)
         stats["jobs"] += 1
+
+    stats["listings"] = backfill_job_listings(db)
 
     job_company = {jd_id: cid for jd_id, cid in db.query(JobDescription.jd_id, JobDescription.company_id).all()}
     for cand in db.query(Candidate).filter(Candidate.company_id.is_(None)).all():

@@ -128,7 +128,7 @@ export default function CandidateDetail({ candidateId, onDecision }) {
       {tab === "panel" && <PanelTab panel={panel} bias={bias} />}
       {tab === "decision" && <DecisionTab c={c} panel={panel} bias={bias} status={decision} reviews={view.reviews}
         onDone={async () => { await reload(); onDecision?.(); }} />}
-      {tab === "history" && <Card title="History" subtitle="Every agent output and human action recorded in the tamper-evident audit log."><AuditTimeline entries={view.audit} /></Card>}
+      {tab === "history" && <Card title="History"><AuditTimeline entries={view.audit} /></Card>}
     </div>
   );
 }
@@ -389,7 +389,7 @@ function DecisionTab({ c, panel, bias, status, reviews, onDone }) {
 
   return (
     <div className="split">
-      <Card title="Record decision" subtitle="Approve or reject closes the application. Requesting information keeps it open.">
+      <Card title="Record decision">
         {!status.can_decide ? (
           <Alert tone="info">{status.blocking_reason}</Alert>
         ) : (

@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { Briefcase, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { createJob, getCompany, getJobPipeline, getJobRubric, getJobTeam, getJobs, getQuestionSet, getRubricVersions, regenerateQuestionSet, updateJobRubric, updateJobStatus, updateJobTeam } from "../services/api";
 import { formatSalary } from "../lib/format";
+import { JOB_LOCATIONS, JOB_TYPES, WORK_MODES } from "../lib/jobOptions";
 import { Alert, Badge, BiasBadge, Card, Drawer, EmptyState, ErrorState, Field, LoadingBlock, PageHeader, PageLoading, RecommendationBadge, Spinner, Tabs, fmtDate, fmtDateTime, useAsync, useToast } from "../components/ui";
+
+const OTHER = "__other__";
 
 export default function JobDescriptions() {
   const { data: jobs, loading, error, reload } = useAsync(getJobs, []);
@@ -21,7 +24,7 @@ export default function JobDescriptions() {
 
   return (
     <div className="page">
-      <PageHeader title="Jobs" subtitle="Each job has a versioned scoring rubric and a generated assessment that every applicant receives."
+      <PageHeader title="Jobs"
         actions={<button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={15} />New job</button>} />
       {jobs.length === 0 ? (
         <Card><EmptyState icon={Briefcase} title="No jobs yet" action={<button className="btn btn-primary" onClick={() => setCreating(true)}>Create a job</button>}>
@@ -79,7 +82,7 @@ function JobDetail({ job, onChanged }) {
               <dt>Required skills</dt><dd><div className="chips">{job.required_skills.map((s) => <span key={s} className="chip">{s}</span>)}</div></dd>
               <dt>Preferred skills</dt><dd><div className="chips">{(job.preferred_skills || []).map((s) => <span key={s} className="chip">{s}</span>)}{!job.preferred_skills?.length && <span className="dim">None</span>}</div></dd>
               <dt>Education</dt><dd>{job.education_requirement || "—"}</dd>
-              <dt>Listing</dt><dd>{[job.location, { ONSITE: "On-site", HYBRID: "Hybrid", REMOTE: "Remote" }[job.work_mode], { FULL_TIME: "Full-time", PART_TIME: "Part-time", CONTRACT: "Contract", INTERNSHIP: "Internship" }[job.employment_type], formatSalary(job)].filter(Boolean).join(" · ") || "No location or salary set"}</dd>
+              <dt>Listing</dt><dd>{[job.location, WORK_MODES[job.work_mode], JOB_TYPES[job.employment_type], formatSalary(job)].filter(Boolean).join(" · ") || "No location or salary set"}</dd>
             </dl>
           </Card>
         )}
@@ -139,7 +142,7 @@ function TeamEditor({ job }) {
     catch (err) { toast(err.message, "error"); } finally { setSaving(false); }
   };
   return (
-    <Card title="Who sees applications for this job" subtitle="Applications are routed only to this company. Inside it, the owner, the people on this team and company admins can see and decide on them." pad={false}>
+    <Card title="Who sees applications for this job" pad={false}>
       {company.members.filter((m) => m.is_active).map((m) => {
         const owner = team.owner?.user_id === m.user_id;
         const admin = m.role === "COMPANY_ADMIN";
@@ -214,7 +217,7 @@ function RubricEditor({ job, onSaved }) {
 
   return (
     <div className="stack">
-      <Card title={`Rubric v${rubric.version}`} subtitle="Saving creates a new version. New applicants get an assessment generated for it; current applicants keep the questions they were given.">
+      <Card title={`Rubric v${rubric.version}`}>
         <div className="stack">
           <div>
             <div className="section-title">How stages combine into the panel score</div>
@@ -323,7 +326,7 @@ function AssessmentPreview({ job }) {
 function CreateJobDrawer({ onClose, onCreated }) {
   const toast = useToast();
   const [form, setForm] = useState({ title: "", department: "", description: "", required: "", preferred: "", min_experience: 2, education_requirement: "",
-    location: "", work_mode: "", employment_type: "FULL_TIME", salary_min: "", salary_max: "", salary_currency: "INR" });
+    location: JOB_LOCATIONS[0], otherLocation: "", work_mode: "ONSITE", employment_type: "FULL_TIME", salary_min: "", salary_max: "", salary_currency: "INR" });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -345,7 +348,7 @@ function CreateJobDrawer({ onClose, onCreated }) {
       const job = await createJob({ title: form.title.trim(), department: form.department.trim(), description: form.description.trim(),
         required_skills: split(form.required), preferred_skills: split(form.preferred), min_experience: Number(form.min_experience) || 0,
         education_requirement: form.education_requirement.trim() || undefined,
-        location: form.location.trim() || undefined, work_mode: form.work_mode || undefined, employment_type: form.employment_type || undefined,
+        location: (form.location === OTHER ? form.otherLocation.trim() : form.location) || undefined, work_mode: form.work_mode || undefined, employment_type: form.employment_type || undefined,
         salary_min: form.salary_min ? Number(form.salary_min) : undefined, salary_max: form.salary_max ? Number(form.salary_max) : undefined,
         salary_currency: form.salary_min || form.salary_max ? form.salary_currency : undefined });
       toast(`${job.title} created with rubric v${job.rubric_version}.`);
@@ -372,9 +375,10 @@ function CreateJobDrawer({ onClose, onCreated }) {
           <Field className="span-2" label="Preferred skills" hint="Comma separated, optional"><input className="input" value={form.preferred} onChange={set("preferred")} /></Field>
           <Field label="Minimum years of experience"><input className="input num" type="number" min={0} max={40} value={form.min_experience} onChange={set("min_experience")} /></Field>
           <Field label="Education (optional)"><input className="input" value={form.education_requirement} onChange={set("education_requirement")} /></Field>
-          <Field label="Location" hint="Shown to candidates; not used in scoring"><input className="input" value={form.location} onChange={set("location")} placeholder="e.g. Bengaluru" /></Field>
-          <Field label="Work mode"><select className="select" value={form.work_mode} onChange={set("work_mode")}><option value="">Not specified</option><option value="ONSITE">On-site</option><option value="HYBRID">Hybrid</option><option value="REMOTE">Remote</option></select></Field>
-          <Field label="Job type"><select className="select" value={form.employment_type} onChange={set("employment_type")}><option value="FULL_TIME">Full-time</option><option value="PART_TIME">Part-time</option><option value="CONTRACT">Contract</option><option value="INTERNSHIP">Internship</option></select></Field>
+          <Field label="Location"><select className="select" value={form.location} onChange={set("location")}>{JOB_LOCATIONS.map((l) => <option key={l}>{l}</option>)}<option value={OTHER}>Other</option></select></Field>
+          {form.location === OTHER && <Field label="Other location"><input className="input" value={form.otherLocation} onChange={set("otherLocation")} placeholder="City" /></Field>}
+          <Field label="Work mode"><select className="select" value={form.work_mode} onChange={set("work_mode")}>{Object.entries(WORK_MODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          <Field label="Job type"><select className="select" value={form.employment_type} onChange={set("employment_type")}>{Object.entries(JOB_TYPES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
           <Field label="Currency"><select className="select" value={form.salary_currency} onChange={set("salary_currency")}><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></Field>
           <Field label="Salary from (yearly, optional)" error={errors.salary}><input className="input num" type="number" min={0} value={form.salary_min} onChange={set("salary_min")} /></Field>
           <Field label="Salary to (yearly, optional)"><input className="input num" type="number" min={0} value={form.salary_max} onChange={set("salary_max")} /></Field>

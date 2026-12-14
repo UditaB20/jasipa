@@ -190,7 +190,7 @@ export function HRInbox({ query = "" }) {
 
   return (
     <div className="page">
-      <PageHeader title="Inbox" subtitle="Conversations with candidates about their applications. Only the job's hiring team and company admins see them." />
+      <PageHeader title="Inbox" />
       <div className={`master-detail inbox-layout ${conversationId || candidateId ? "has-selection" : "no-selection"}`}>
         <ConversationList items={items} selectedId={selectedId} hrefFor={hrHref} emptyText="Open a candidate and choose Message to start one." />
         {selectedId ? <div className="stack-sm"><BackLink href="#/inbox" /><HRThread key={selectedId} id={selectedId} onChange={list.reload} /></div>
@@ -225,7 +225,7 @@ export function CandidateInbox({ query = "", onRead }) {
   const selectedId = conversationId || items[0]?.conversation_id;
   return (
     <div className="page">
-      <PageHeader title="Messages" subtitle="Messages from hiring teams about your applications, including interview invites and status updates." />
+      <PageHeader title="Messages" />
       <div className={`master-detail inbox-layout ${conversationId ? "has-selection" : "no-selection"}`}>
         <ConversationList forCandidate items={items} selectedId={selectedId} hrefFor={candidateHref} emptyText="When a hiring team writes to you, it shows up here." />
         {selectedId && <div className="stack-sm"><BackLink href="#/messages" /><CandidateThread key={selectedId} id={selectedId} onChange={async () => { await list.reload(); onRead?.(); }} /></div>}

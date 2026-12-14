@@ -10,7 +10,7 @@ export default function Dashboard() {
   const maxStage = Math.max(1, ...data.pipeline.map((s) => s.count));
   return (
     <div className="page">
-      <PageHeader title="Dashboard" subtitle={`${data.company_name ? `${data.company_name}. ` : ""}Where candidates are in the pipeline and which decisions are waiting on you.`}
+      <PageHeader title="Dashboard" subtitle={data.company_name}
         actions={<a className="btn btn-primary" href="#/jobs"><Briefcase size={15} />Manage jobs</a>} />
 
       <div className="grid grid-4 mb-24">
@@ -20,7 +20,7 @@ export default function Dashboard() {
         <Stat icon={Scale} href="#/bias" label="Bias checks to review" value={data.bias_attention} hint="Indicator or supported disparity" attention={data.bias_attention > 0} />
       </div>
 
-      <Card title="Pipeline" subtitle="Applications at each step, across the jobs you can see." pad={false} className="mb-24">
+      <Card title="Pipeline" pad={false} className="mb-24">
         <div className="funnel">
           {data.pipeline.map((stage) => (
             <div key={stage.label} className="funnel-step">
@@ -32,7 +32,7 @@ export default function Dashboard() {
         </div>
       </Card>
 
-      <Card title="Decisions needed" subtitle="Oldest first. Every application is closed by a person, never by the system."
+      <Card title="Decisions needed" subtitle="Oldest first"
         actions={<a className="btn btn-ghost btn-sm" href="#/candidates?stage=awaiting">View all <ArrowRight size={13} /></a>} pad={false}>
         {data.awaiting_list.length === 0 ? (
           <EmptyState icon={CheckCircle2} title="No decisions waiting">
