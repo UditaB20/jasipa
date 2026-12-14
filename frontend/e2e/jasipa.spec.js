@@ -170,6 +170,30 @@ test.describe.serial("JASIPA end to end", () => {
     await shot(page, "08-audit");
   });
 
+  test(t("Recruiter–candidate inbox with interview invite", "HR messages the applicant from their profile with an interview invite; candidate accepts a time", "message and invite delivered with unread badge; candidate's accepted time shown to HR"), async ({ page }) => {
+    await signIn(page, "hr@jasipa.ai", "admin123");
+    await page.goto(`/#/candidates/${candidateId}`);
+    await page.getByRole("link", { name: "Message" }).click();
+    await page.getByLabel("Message type").selectOption("INTERVIEW_INVITE");
+    await page.getByLabel("Message", { exact: true }).fill("Congratulations! Please pick a time for a conversation with the team.");
+    await page.getByRole("button", { name: /^Send/ }).click();
+    await expect(page.getByText("Sent, and emailed to the candidate.")).toBeVisible();
+    await expect(page.getByText("Waiting for the candidate to choose a time.")).toBeVisible();
+
+    await page.evaluate(() => localStorage.clear());
+    await signIn(page, CANDIDATE_EMAIL, "s3cure-pass!");
+    await expect(page.getByRole("link", { name: /Messages/ }).locator(".count")).toBeVisible();
+    await page.getByRole("link", { name: /Messages/ }).click();
+    await page.getByRole("button", { name: "Accept this time" }).first().click();
+    await expect(page.getByText(/Interview confirmed/)).toBeVisible();
+    await shot(page, "12-candidate-inbox");
+
+    await page.evaluate(() => localStorage.clear());
+    await signIn(page, "hr@jasipa.ai", "admin123");
+    await page.getByRole("link", { name: /Inbox/ }).click();
+    await expect(page.locator(".bubble", { hasText: "Accepted the interview" })).toBeVisible();
+  });
+
   test(t("Dataset record display and bias monitor", "open a Kaggle-imported candidate's Resume tab; open Bias monitor", "sectioned dataset resume without a download button; bias monitor shows status, cohort definition and missing-cohort count"), async ({ page }) => {
     await signIn(page, "hr@jasipa.ai", "admin123");
     await page.getByRole("link", { name: /Candidates/ }).click();

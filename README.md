@@ -65,6 +65,17 @@ The page refreshes itself while it is open. Candidates never see scores, ranking
 
 Recruiters get a **Pipeline** tab on each job. It shows applicants by step, pre-ranked by the panel's merged score (or the screening score before the panel runs), with the panel recommendation, bias-check status, two-reviewer flag and time in stage. It only lists applicants the user is allowed to see.
 
+## Recruiter–candidate inbox
+
+Each application has one conversation between the candidate and the company that owns the job. Only people who can see the application can read or send messages in it.
+
+* **Recruiters** open the **Inbox** (with an unread count), or click **Message** on an applicant's page. They can send a message, an update, or an **interview invite** with one to five proposed times, a mode (video, phone or on-site) and a duration.
+* **Draft with AI** writes a first draft from the job and stage only (never scores, cohort data or reviewer notes). Drafts are marked as AI-assisted, use a template when no LLM is configured, and are written to the audit log.
+* **Candidates** read their conversations under **Messages**. They can reply, accept one proposed time or decline them all.
+* A final hiring decision posts a status update in the conversation automatically, with the team's optional message.
+
+Email: messages from the hiring team are also "emailed". Until an email provider is chosen, `EMAIL_BACKEND=log` writes each email to the server log and the `outbound_emails` table instead of sending it.
+
 ## Candidate Evaluation & Swarm Overview
 
 <p align="center">

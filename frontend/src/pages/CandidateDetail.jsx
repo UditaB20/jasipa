@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, Download, FileText, Play, RefreshCw, Scale, UserCheck, XCircle, HelpCircle, Code2 } from "lucide-react";
+import { ArrowLeft, Mail, CheckCircle2, Download, FileText, Play, RefreshCw, Scale, UserCheck, XCircle, HelpCircle, Code2 } from "lucide-react";
 import { downloadResume, getCandidate, getDecisionStatus, getJobs, runFullGraph, runScreenResume, submitDecision } from "../services/api";
 import AuditTimeline from "../components/AuditTimeline";
 import ResumeDocument from "../components/ResumeDocument";
@@ -85,8 +85,10 @@ export default function CandidateDetail({ candidateId, onDecision }) {
         back={<a className="breadcrumb" href="#/candidates"><ArrowLeft size={13} />Candidates</a>}
         title={<span className="row wrap" style={{ gap: 10 }}>{c.name}<StageBadge stage={c.current_stage} />{c.source === "dataset_import" && <Badge tone="outline">Kaggle dataset</Badge>}</span>}
         subtitle={`${job ? job.title : "No application"} · ${c.source === "dataset_import" ? `dataset row ${c.external_id}` : c.email}${c.experience_years ? ` · ${c.experience_years} yrs experience` : ""}`}
-        actions={!decided && (
+        actions={(
           <>
+            {c.target_jd_id && c.source !== "dataset_import" && <a className="btn btn-secondary" href={`#/inbox?candidate=${c.candidate_id}`}><Mail size={14} />Message</a>}
+            {!decided && <>
             <button className="btn btn-secondary" disabled={!!running || !c.target_jd_id} onClick={() => run("screen")}>
               {running === "screen" ? <Spinner /> : <RefreshCw size={14} />}Re-screen resume
             </button>
@@ -94,6 +96,7 @@ export default function CandidateDetail({ candidateId, onDecision }) {
               title="Runs resume, skill and behavioral agents, the panel and the bias check">
               {running === "pipeline" ? <Spinner /> : <Play size={14} />}{panel ? "Re-run evaluation" : "Run evaluation"}
             </button>
+          </>}
           </>
         )}
       />
